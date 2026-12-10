@@ -1838,14 +1838,17 @@
       priority: document.getElementById('edit-priority').value,
       date: document.getElementById('edit-date').value,
     };
-    const draft = newTaskFromSheet(fields, creatingDate);
+    const date = creatingDate;
+    const draft = newTaskFromSheet(fields, date);
     if (!draft) { document.getElementById('edit-title').focus(); return; }
     const saveBtn = document.getElementById('edit-save');
     saveBtn.disabled = true;
     try {
       const created = await createTask(draft);
       tasks.push(created || { id: 'local-' + Date.now(), ...draft, status: 'open' });
-      closeSheet();
+      // A slow network: he may have closed this sheet and opened another
+      // card meanwhile. Only close the sheet if it is still this one.
+      if (creatingDate === date) closeSheet();
       buildBoard();
       toast(`<span class="toast-action">+ Added</span><br><span class="toast-task">${truncate(draft.title)}</span>`);
     } catch (err) {

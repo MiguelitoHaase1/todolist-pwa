@@ -67,4 +67,17 @@ describe("quick add more wiring", () => {
   it("closing the sheet leaves create mode", () => {
     assert.match(html, /function closeSheet\(\)[\s\S]{0,300}creatingDate = null/);
   });
+  it("opening an existing card always puts the sheet back in edit mode", () => {
+    const fn = html.slice(html.indexOf("function openEditModal"), html.indexOf("function openEditModal") + 900);
+    assert.ok(fn.includes("creatingDate = null"), "openEditModal does not leave create mode");
+    assert.ok(fn.includes("setSheetMode('edit')"), "openEditModal does not reset the heading, label and Drop");
+  });
+  it("Cancel and the overlay both close through closeSheet", () => {
+    assert.match(html, /getElementById\('edit-cancel'\)\.addEventListener\('click', closeSheet\)/);
+    assert.match(html, /getElementById\('edit-modal'\)\.addEventListener\('click', e => \{\s*if \(e\.target === e\.currentTarget\) closeSheet\(\);/);
+  });
+  it("a slow create does not close a card opened in the meantime", () => {
+    const save = html.slice(html.indexOf("async function saveNewTask"), html.indexOf("async function saveNewTask") + 1500);
+    assert.match(save, /if \(creatingDate === date\) closeSheet\(\)/);
+  });
 });
