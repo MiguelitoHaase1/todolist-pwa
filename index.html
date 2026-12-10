@@ -517,6 +517,23 @@
     }
     .btn-expand:hover { border-color: var(--coral); color: var(--coral); }
 
+    /* Files on a card (aecdc4d7) */
+    .clip-indicator { font-size: 12px; color: var(--text-muted); margin-left: 4px; white-space: nowrap; }
+    #edit-files-field[hidden] { display: none; }
+    .files-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .file-row {
+      display: flex; align-items: center; gap: 10px; padding: 6px 8px;
+      border: 1px solid var(--border); border-radius: 6px; font-size: 13px;
+    }
+    .file-row .file-thumb { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; flex: none; background: var(--border); }
+    .file-row .file-icon { width: 36px; text-align: center; font-size: 18px; flex: none; }
+    .file-row .file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
+    .file-row a.file-name:hover { color: var(--coral); }
+    .file-row .file-size { color: var(--text-muted); font-size: 11px; flex: none; }
+    .file-row .file-remove { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 14px; padding: 2px 6px; }
+    .file-row .file-remove:hover { color: var(--coral); }
+    .file-row.pending { opacity: 0.6; }
+
     .modal-actions {
       display: flex;
       gap: 10px;
@@ -724,6 +741,11 @@
     <div class="field">
       <label>Description <button type="button" class="btn-preview" id="edit-description-preview" title="Preview as markdown">Preview</button><button type="button" class="btn-expand" id="edit-description-expand" title="Open fullscreen editor">&#9974; Expand</button></label>
       <textarea id="edit-description" data-autogrow placeholder="Add notes or details..."></textarea>
+    </div>
+    <div class="field" id="edit-files-field" hidden>
+      <label>Files <button type="button" class="btn-expand" id="edit-files-attach" title="Attach images, PDFs or markdown">&#128206; Attach</button></label>
+      <ul class="files-list" id="edit-files-list"></ul>
+      <input type="file" id="edit-files-input" multiple hidden accept="image/*,application/pdf,text/markdown,text/plain,.md,.markdown,.txt,.pdf" />
     </div>
     <div class="field">
       <label>Priority</label>
@@ -969,6 +991,129 @@
     }).catch(() => {});
   }
 
+  // ── Files on a card (aecdc4d7) ──────────────────────────────────────────
+  // Files live in the private task-files bucket, one row each in
+  // task_attachments. They open through short-lived signed URLs, never a
+  // public link. Until the migration has run, the table is missing,
+  // attachmentsReady stays false and the Files field stays hidden.
+
+  // --- attachments ---
+  const MAX_FILE_BYTES = 20 * 1024 * 1024;
+  const FILE_EXT_OK = /\.(md|markdown|txt|pdf)$/i;
+
+  function fileProblem(file) {
+    const typeOk = /^image\//.test(file.type) || file.type === 'application/pdf'
+      || /^text\//.test(file.type) || FILE_EXT_OK.test(file.name);
+    if (!typeOk) return `${file.name}: that file type isn't supported`;
+    if (file.size > MAX_FILE_BYTES) return `${file.name} is over 20 MB`;
+    return null;
+  }
+
+  function storagePath(taskId, filename, uid) {
+    const safe = filename.replace(/[^A-Za-z0-9._-]/g, '_');
+    const dot = safe.lastIndexOf('.');
+    const ext = dot > 0 ? safe.slice(dot) : '';
+    const base = (dot > 0 ? safe.slice(0, dot) : safe).slice(0, 100 - ext.length - uid.length - 1);
+    return `${taskId}/${uid}-${base}${ext}`;
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function clipBadge(count) {
+    return count > 0 ? ` <span class="clip-indicator" title="${count} file${count === 1 ? '' : 's'}">📎 ${count}</span>` : '';
+  }
+  // --- end attachments ---
+
+  let attachmentsReady = false;
+  let attachmentCounts = {};   // task id → number of files
+  let sheetFiles = [];         // files on the task open in the sheet
+  let pendingFiles = [];       // picked in a New task sheet, uploaded after create
+
+  function storageHeaders(extra = {}) {
+    return { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, ...extra };
+  }
+
+  async function loadAttachmentCounts() {
+    attachmentsReady = false;
+    attachmentCounts = {};
+    if (!SB_URL || !SB_KEY) return;
+    try {
+      const res = await fetch(`${SB_URL}/rest/v1/task_attachments?select=task_id`, { headers: sbHeaders() });
+      if (!res.ok) return; // table not there yet: keep the field hidden
+      for (const { task_id } of await res.json()) {
+        attachmentCounts[task_id] = (attachmentCounts[task_id] || 0) + 1;
+      }
+      attachmentsReady = true;
+    } catch { /* offline: the field stays hidden */ }
+  }
+
+  async function listAttachments(taskId) {
+    const res = await fetch(
+      `${SB_URL}/rest/v1/task_attachments?task_id=eq.${taskId}&select=*&order=created_at.asc`,
+      { headers: sbHeaders() }
+    );
+    if (!res.ok) throw new Error(`List files failed: ${res.status}`);
+    return res.json();
+  }
+
+  async function uploadAttachment(taskId, file) {
+    const path = storagePath(taskId, file.name, crypto.randomUUID().slice(0, 8));
+    const up = await fetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(path)}`, {
+      method: 'POST',
+      headers: storageHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
+      body: file,
+    });
+    if (!up.ok) throw new Error(`Upload failed: ${up.status}`);
+    const res = await fetch(`${SB_URL}/rest/v1/task_attachments`, {
+      method: 'POST',
+      headers: sbHeaders(),
+      body: JSON.stringify({ task_id: taskId, path, filename: file.name, mime: file.type || null, size_bytes: file.size }),
+    });
+    if (!res.ok) {
+      // Don't leave an orphan object behind a failed row.
+      fetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(path)}`, { method: 'DELETE', headers: storageHeaders() }).catch(() => {});
+      throw new Error(`Save file failed: ${res.status}`);
+    }
+    const [row] = await res.json();
+    attachmentCounts[taskId] = (attachmentCounts[taskId] || 0) + 1;
+    emitEvent(taskId, 'file_added', null, file.name);
+    return row;
+  }
+
+  async function signedUrl(path) {
+    const res = await fetch(`${SB_URL}/storage/v1/object/sign/task-files/${encodeURI(path)}`, {
+      method: 'POST',
+      headers: storageHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ expiresIn: 3600 }),
+    });
+    if (!res.ok) throw new Error(`Sign failed: ${res.status}`);
+    const { signedURL } = await res.json();
+    return `${SB_URL}/storage/v1${signedURL}`;
+  }
+
+  async function deleteAttachment(att) {
+    const res = await fetch(`${SB_URL}/rest/v1/task_attachments?id=eq.${att.id}`, {
+      method: 'DELETE',
+      headers: sbHeaders(),
+    });
+    if (!res.ok) throw new Error(`Remove failed: ${res.status}`);
+    attachmentCounts[att.task_id] = Math.max(0, (attachmentCounts[att.task_id] || 1) - 1);
+    // The row is gone, so the board no longer shows it; the object is best effort.
+    fetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(att.path)}`, { method: 'DELETE', headers: storageHeaders() }).catch(() => {});
+  }
+
+  async function uploadPending(taskId, files) {
+    let failed = 0;
+    for (const f of files) {
+      try { await uploadAttachment(taskId, f); } catch (err) { console.error(err); failed++; }
+    }
+    if (failed) toast(`${failed} file${failed === 1 ? '' : 's'} failed to upload`);
+  }
+
   // ── Demo data ───────────────────────────────────────────────────────────
   const DEMO_TASKS = [
     { id: 'demo-0', title: 'Follow up with design review', priority: 1, due_date: localDateStr(-2), status: 'open' },
@@ -1201,7 +1346,7 @@
     return `
       <div class="task-card${cardStateClass(task, new Date())}" draggable="${!TOUCH_ONLY}" data-id="${task.id}">
         <button class="action-btn drop-x" title="Drop" data-id="${task.id}">✕</button>
-        <div class="task-title">${escHtml(task.title)} ${hasDesc}</div>
+        <div class="task-title">${escHtml(task.title)} ${hasDesc}${clipBadge(attachmentCounts[task.id])}</div>
         <div class="task-footer">
           <div class="footer-left">
             <div class="move-wrap">
@@ -1782,7 +1927,108 @@
     document.getElementById('edit-date').value = task.due_date || '';
     setSheetMode('edit');
     document.getElementById('edit-modal').classList.add('open');
+    showSheetFiles(taskId);
   }
+
+  // ── Files field in the sheet ────────────────────────────────────────────
+  async function showSheetFiles(taskId) {
+    sheetFiles = [];
+    pendingFiles = [];
+    renderFilesField();
+    if (!attachmentsReady || !taskId || !attachmentCounts[taskId]) return;
+    try {
+      const rows = await listAttachments(taskId);
+      if (editingId !== taskId) return; // sheet moved on while loading
+      sheetFiles = rows;
+      renderFilesField();
+    } catch (err) { console.error(err); toast('Could not load files'); }
+  }
+
+  function fileRowHtml(name, size, { key, pending = false, image = false } = {}) {
+    const lead = image ? `<img class="file-thumb" alt="" data-thumb="${key}" />` : '<span class="file-icon">📄</span>';
+    const label = pending
+      ? `<span class="file-name">${escHtml(name)}</span>`
+      : `<a class="file-name" href="#" data-open="${key}">${escHtml(name)}</a>`;
+    return `<li class="file-row${pending ? ' pending' : ''}">${lead}${label}
+      <span class="file-size">${formatSize(size)}</span>
+      <button type="button" class="file-remove" data-remove="${key}" title="Remove">✕</button></li>`;
+  }
+
+  function renderFilesField() {
+    const field = document.getElementById('edit-files-field');
+    field.hidden = !attachmentsReady;
+    if (!attachmentsReady) return;
+    const list = document.getElementById('edit-files-list');
+    list.innerHTML = [
+      ...sheetFiles.map(a => fileRowHtml(a.filename, a.size_bytes || 0, { key: a.id, image: /^image\//.test(a.mime || '') })),
+      ...pendingFiles.map((f, i) => fileRowHtml(f.name, f.size, { key: `p${i}`, pending: true })),
+    ].join('');
+    // Thumbnails need a signed URL each; fill them in as they arrive.
+    for (const a of sheetFiles) {
+      if (!/^image\//.test(a.mime || '')) continue;
+      signedUrl(a.path).then(url => {
+        const img = list.querySelector(`img[data-thumb="${a.id}"]`);
+        if (img) img.src = url;
+      }).catch(() => {});
+    }
+  }
+
+  document.getElementById('edit-files-attach').addEventListener('click', () => {
+    document.getElementById('edit-files-input').click();
+  });
+
+  document.getElementById('edit-files-input').addEventListener('change', async e => {
+    const picked = [...e.target.files];
+    e.target.value = ''; // so picking the same file again still fires change
+    const ok = [];
+    for (const f of picked) {
+      const problem = fileProblem(f);
+      if (problem) toast(problem); else ok.push(f);
+    }
+    if (!ok.length) return;
+    if (creatingDate) { pendingFiles.push(...ok); renderFilesField(); return; }
+    const taskId = editingId;
+    if (!taskId) return;
+    toast(`Uploading ${ok.length} file${ok.length === 1 ? '' : 's'}…`);
+    for (const f of ok) {
+      try {
+        const row = await uploadAttachment(taskId, f);
+        if (editingId === taskId) { sheetFiles.push(row); renderFilesField(); }
+      } catch (err) { console.error(err); toast(`${f.name} failed to upload`); }
+    }
+    buildBoard();
+  });
+
+  document.getElementById('edit-files-list').addEventListener('click', async e => {
+    const open = e.target.closest('[data-open]');
+    if (open) {
+      e.preventDefault();
+      const att = sheetFiles.find(a => a.id === open.dataset.open);
+      // Open the tab first, inside the tap, or iOS blocks it as a popup.
+      const win = window.open('', '_blank');
+      try {
+        const url = await signedUrl(att.path);
+        if (win) win.location = url; else location.href = url;
+      } catch (err) { if (win) win.close(); console.error(err); toast('Could not open file'); }
+      return;
+    }
+    const rm = e.target.closest('[data-remove]');
+    if (!rm) return;
+    const key = rm.dataset.remove;
+    if (key.startsWith('p')) {
+      pendingFiles.splice(Number(key.slice(1)), 1);
+      renderFilesField();
+      return;
+    }
+    const att = sheetFiles.find(a => a.id === key);
+    if (!att) return;
+    try {
+      await deleteAttachment(att);
+      sheetFiles = sheetFiles.filter(a => a.id !== key);
+      renderFilesField();
+      buildBoard();
+    } catch (err) { console.error(err); toast('Could not remove file'); }
+  });
 
   // ── Create sheet (quick add → More) ─────────────────────────────────────
   // The edit sheet doubles as the full "new task" card. creatingDate is the
@@ -1820,6 +2066,7 @@
     document.getElementById('edit-date').value = date;
     setSheetMode('create');
     document.getElementById('edit-modal').classList.add('open');
+    showSheetFiles(null);
     document.getElementById('edit-description').focus();
   }
 
@@ -1829,6 +2076,8 @@
     document.getElementById('edit-modal').classList.remove('open');
     editingId = null;
     creatingDate = null;
+    sheetFiles = [];
+    pendingFiles = [];
   }
 
   async function saveNewTask() {
@@ -1839,6 +2088,7 @@
       date: document.getElementById('edit-date').value,
     };
     const date = creatingDate;
+    const files = pendingFiles.slice();
     const draft = newTaskFromSheet(fields, date);
     if (!draft) { document.getElementById('edit-title').focus(); return; }
     const saveBtn = document.getElementById('edit-save');
@@ -1851,6 +2101,7 @@
       if (creatingDate === date) closeSheet();
       buildBoard();
       toast(`<span class="toast-action">+ Added</span><br><span class="toast-task">${truncate(draft.title)}</span>`);
+      if (created && files.length) { await uploadPending(created.id, files); buildBoard(); }
     } catch (err) {
       console.error(err);
       toast('Failed to add task');
@@ -2077,7 +2328,7 @@
   async function loadTasks() {
     try {
       await commitAllPriorities(); // or the reload would undo taps still settling
-      tasks = await fetchTasks();
+      [tasks] = await Promise.all([fetchTasks(), loadAttachmentCounts()]);
       buildBoard();
       if (!SB_URL) toast('Demo mode');
     } catch (err) {
