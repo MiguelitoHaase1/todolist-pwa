@@ -103,6 +103,27 @@ describe("attachments wiring", () => {
   });
   it("files picked while creating a task upload once the task exists", () => {
     const save = html.slice(html.indexOf("async function saveNewTask"), html.indexOf("async function saveNewTask") + 1500);
-    assert.ok(save.includes("uploadPending("), "saveNewTask does not upload pending files");
+    const copy = save.indexOf("pendingFiles.slice()");
+    const close = save.indexOf("closeSheet()");
+    const upload = save.indexOf("uploadPending(created.id, files)");
+    assert.ok(copy !== -1 && upload !== -1, "saveNewTask does not copy and upload pending files");
+    assert.ok(copy < close, "pending files must be copied before closeSheet clears them");
+  });
+});
+
+// task_events has a CHECK on event_type (todolist repo, latest:
+// supabase/migrations/20261210210000_task_attachments.sql). An unknown type is
+// a silent 400, because emitEvent swallows errors. Keep this list in step
+// with that constraint.
+const ALLOWED_EVENT_TYPES = [
+  "created", "status_changed", "priority_changed", "deferred", "due_date_set",
+  "title_changed", "description_changed", "note_added", "file_added", "file_removed",
+];
+
+describe("task_events types", () => {
+  it("every event the board emits is allowed by the table", () => {
+    const used = [...html.matchAll(/emitEvent\([^,]+,\s*'([a-z_]+)'/g)].map(m => m[1]);
+    assert.ok(used.includes("file_added") && used.includes("file_removed"));
+    for (const t of used) assert.ok(ALLOWED_EVENT_TYPES.includes(t), `emits '${t}', which task_events refuses`);
   });
 });

@@ -1038,17 +1038,20 @@
   }
 
   async function loadAttachmentCounts() {
-    attachmentsReady = false;
-    attachmentCounts = {};
     if (!SB_URL || !SB_KEY) return;
     try {
-      const res = await fetch(`${SB_URL}/rest/v1/task_attachments?select=task_id`, { headers: sbHeaders() });
-      if (!res.ok) return; // table not there yet: keep the field hidden
-      for (const { task_id } of await res.json()) {
-        attachmentCounts[task_id] = (attachmentCounts[task_id] || 0) + 1;
-      }
+      // Open tasks only: the board never shows the rest, and it keeps the
+      // answer far under the REST API's 1,000-row cap.
+      const res = await fetch(
+        `${SB_URL}/rest/v1/task_attachments?select=task_id,tasks!inner(status)&tasks.status=eq.open`,
+        { headers: sbHeaders() }
+      );
+      if (!res.ok) { attachmentsReady = false; attachmentCounts = {}; return; } // table not there yet
+      const counts = {};
+      for (const { task_id } of await res.json()) counts[task_id] = (counts[task_id] || 0) + 1;
+      attachmentCounts = counts;
       attachmentsReady = true;
-    } catch { /* offline: the field stays hidden */ }
+    } catch { /* offline: keep what we had */ }
   }
 
   async function listAttachments(taskId) {
@@ -1102,6 +1105,7 @@
     });
     if (!res.ok) throw new Error(`Remove failed: ${res.status}`);
     attachmentCounts[att.task_id] = Math.max(0, (attachmentCounts[att.task_id] || 1) - 1);
+    emitEvent(att.task_id, 'file_removed', att.filename, null);
     // The row is gone, so the board no longer shows it; the object is best effort.
     fetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(att.path)}`, { method: 'DELETE', headers: storageHeaders() }).catch(() => {});
   }
@@ -1993,7 +1997,7 @@
     for (const f of ok) {
       try {
         const row = await uploadAttachment(taskId, f);
-        if (editingId === taskId) { sheetFiles.push(row); renderFilesField(); }
+        if (editingId === taskId && !sheetFiles.some(a => a.id === row.id)) { sheetFiles.push(row); renderFilesField(); }
       } catch (err) { console.error(err); toast(`${f.name} failed to upload`); }
     }
     buildBoard();
@@ -2008,7 +2012,9 @@
       const win = window.open('', '_blank');
       try {
         const url = await signedUrl(att.path);
-        if (win) win.location = url; else location.href = url;
+        // No tab (blocked popup): offer a link rather than sending the app itself away.
+        if (win) win.location = url;
+        else toast(`<a href="${escHtml(url)}" target="_blank" rel="noopener">Open ${escHtml(att.filename)}</a>`);
       } catch (err) { if (win) win.close(); console.error(err); toast('Could not open file'); }
       return;
     }
