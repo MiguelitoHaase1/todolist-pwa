@@ -46,7 +46,8 @@ describe("newTaskFromSheet", () => {
 
 describe("quick add more wiring", () => {
   it("every quick-add form has a More button next to Cancel and Add", () => {
-    const form = html.slice(html.indexOf('<div class="add-actions">'), html.indexOf('add-btn-save'));
+    const start = html.indexOf('<div class="add-actions">');
+    const form = html.slice(start, html.indexOf('class="add-btn add-btn-save"', start));
     assert.match(form, /class="add-btn add-btn-more"[^>]*data-date="\$\{def\.addDate\}"[^>]*>More</);
   });
   it("More opens the edit sheet in create mode", () => {
