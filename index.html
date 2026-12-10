@@ -638,6 +638,14 @@
     }
     .add-btn-cancel:hover { border-color: var(--border-medium); }
 
+    .add-task-form .add-btn-more {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--coral);
+      padding: 6px 8px;
+    }
+    .add-btn-more:hover { border-color: var(--border); }
+
     .add-btn-save {
       background: var(--coral);
       border: 1px solid var(--coral);
@@ -1165,6 +1173,7 @@
                 <option value="4">P4</option>
               </select>
               <div class="add-actions">
+                <button class="add-btn add-btn-more" data-date="${def.addDate}" title="Open the full card to add notes">More</button>
                 <button class="add-btn add-btn-cancel" data-date="${def.addDate}">Cancel</button>
                 <button class="add-btn add-btn-save" data-date="${def.addDate}">Add</button>
               </div>
@@ -1639,6 +1648,11 @@
       });
     });
 
+    // Add task — More opens the full card
+    document.querySelectorAll('.add-btn-more').forEach(btn => {
+      btn.addEventListener('click', () => openCreateSheet(btn.dataset.date));
+    });
+
     // Add task — save
     document.querySelectorAll('.add-btn-save').forEach(btn => {
       btn.addEventListener('click', () => submitAddTask(btn.dataset.date));
@@ -1761,23 +1775,94 @@
     const task = tasks.find(t => t.id === taskId);
     if (!task) return;
     editingId = taskId;
+    creatingDate = null;
     document.getElementById('edit-title').value = task.title;
     document.getElementById('edit-description').value = task.description || '';
     document.getElementById('edit-priority').value = task.priority ?? 3;
     document.getElementById('edit-date').value = task.due_date || '';
+    setSheetMode('edit');
     document.getElementById('edit-modal').classList.add('open');
   }
 
-  document.getElementById('edit-cancel').addEventListener('click', () => {
+  // ── Create sheet (quick add → More) ─────────────────────────────────────
+  // The edit sheet doubles as the full "new task" card. creatingDate is the
+  // column it was opened from; null means the sheet is editing a task.
+  let creatingDate = null;
+
+  // --- quick add more ---
+  function newTaskFromSheet({ title, description, priority, date }, columnDate) {
+    const t = (title || '').trim();
+    if (!t) return null;
+    const p = parseInt(priority, 10);
+    return {
+      title: t,
+      priority: Number.isNaN(p) ? 3 : p,
+      due_date: date || columnDate,
+      description: (description || '').trim() || null,
+    };
+  }
+  // --- end quick add more ---
+
+  function setSheetMode(mode) {
+    const creating = mode === 'create';
+    document.querySelector('#edit-modal h2').textContent = creating ? 'New task' : 'Edit Task';
+    document.getElementById('edit-save').textContent = creating ? 'Add' : 'Save';
+    document.getElementById('edit-drop').style.display = creating ? 'none' : '';
+  }
+
+  function openCreateSheet(date) {
+    const form = document.querySelector(`.add-task-form[data-date="${date}"]`);
+    editingId = null;
+    creatingDate = date;
+    document.getElementById('edit-title').value = form.querySelector('.add-title').value;
+    document.getElementById('edit-description').value = '';
+    document.getElementById('edit-priority').value = form.querySelector('.add-priority').value;
+    document.getElementById('edit-date').value = date;
+    setSheetMode('create');
+    document.getElementById('edit-modal').classList.add('open');
+    document.getElementById('edit-description').focus();
+  }
+
+  // Closing never touches the quick-add line, so Cancel returns him to it
+  // with what he typed still there.
+  function closeSheet() {
     document.getElementById('edit-modal').classList.remove('open');
     editingId = null;
-  });
+    creatingDate = null;
+  }
+
+  async function saveNewTask() {
+    const fields = {
+      title: document.getElementById('edit-title').value,
+      description: document.getElementById('edit-description').value,
+      priority: document.getElementById('edit-priority').value,
+      date: document.getElementById('edit-date').value,
+    };
+    const date = creatingDate;
+    const draft = newTaskFromSheet(fields, date);
+    if (!draft) { document.getElementById('edit-title').focus(); return; }
+    const saveBtn = document.getElementById('edit-save');
+    saveBtn.disabled = true;
+    try {
+      const created = await createTask(draft);
+      tasks.push(created || { id: 'local-' + Date.now(), ...draft, status: 'open' });
+      // A slow network: he may have closed this sheet and opened another
+      // card meanwhile. Only close the sheet if it is still this one.
+      if (creatingDate === date) closeSheet();
+      buildBoard();
+      toast(`<span class="toast-action">+ Added</span><br><span class="toast-task">${truncate(draft.title)}</span>`);
+    } catch (err) {
+      console.error(err);
+      toast('Failed to add task');
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
+
+  document.getElementById('edit-cancel').addEventListener('click', closeSheet);
 
   document.getElementById('edit-modal').addEventListener('click', e => {
-    if (e.target === e.currentTarget) {
-      e.currentTarget.classList.remove('open');
-      editingId = null;
-    }
+    if (e.target === e.currentTarget) closeSheet();
   });
 
   // Description preview modal — renders the textarea's markdown via marked + DOMPurify.
@@ -1934,6 +2019,7 @@
   });
 
   document.getElementById('edit-save').addEventListener('click', async () => {
+    if (creatingDate) { await saveNewTask(); return; }
     if (!editingId) return;
     const task = tasks.find(t => t.id === editingId);
     if (!task) return;
