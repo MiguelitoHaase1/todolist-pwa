@@ -49,23 +49,26 @@
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       font-size: 14px;
       line-height: 1.5;
-      min-height: 100dvh;
-      overflow-x: auto;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
 
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 100;
+    /* The bar sits outside the board, the only part that scrolls. So it can't
+       slide off in either direction (b2492250). */
+    #top-bar {
+      flex: none;
       background: var(--bg);
       border-bottom: 1px solid var(--border);
-      padding: 14px 20px;
+      padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(20px + env(safe-area-inset-left));
       display: flex;
       align-items: center;
       justify-content: space-between;
     }
 
-    header h1 {
+    #top-bar h1 {
       font-family: 'Source Serif 4', Georgia, serif;
       font-size: 20px;
       font-weight: 700;
@@ -75,12 +78,7 @@
 
     .header-actions { display: flex; gap: 8px; align-items: center; }
 
-    .refresh-fixed {
-      position: fixed;
-      top: 14px;
-      right: 20px;
-      z-index: 200;
-    }
+    #top-bar .header-btn { min-width: 44px; height: 40px; font-size: 16px; }
 
     .header-btn {
       background: var(--surface);
@@ -105,7 +103,11 @@
       display: flex;
       gap: 16px;
       padding: 20px;
-      min-height: calc(100dvh - 57px);
+      padding-bottom: calc(20px + env(safe-area-inset-bottom));
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
       align-items: flex-start;
     }
 
@@ -721,10 +723,12 @@
 </head>
 <body>
 
-<header>
+<header id="top-bar">
   <h1>Tasks</h1>
+  <div class="header-actions">
+    <button class="header-btn" id="refresh-btn" title="Refresh" aria-label="Refresh">↻</button>
+  </div>
 </header>
-<button class="header-btn refresh-fixed" id="refresh-btn" title="Refresh">↻</button>
 
 <div id="board"></div>
 
@@ -1283,6 +1287,7 @@
     // its touchmove/touchend would stop reaching us. Redraw when it lands.
     if (touchDrag) { boardStale = true; return; }
     const board = document.getElementById('board');
+    const { scrollLeft, scrollTop } = board; // emptying the board would reset them
     board.innerHTML = '';
 
     const colDefs = buildColumnDefs();
@@ -1342,6 +1347,7 @@
     }
 
     attachListeners();
+    board.scrollTo(scrollLeft, scrollTop);
   }
 
   function taskCard(task) {
@@ -1586,7 +1592,7 @@
     const dx = x < left + edge ? -12 : x > left + width - edge ? 12 : 0;
     const dy = y < top + edge + 60 ? -12 : y > top + height - edge ? 12 : 0;
     if (dx || dy) {
-      window.scrollBy(dx, dy);
+      document.getElementById('board').scrollBy(dx, dy);
       trackTouch(x, y);
     }
     touchDrag.frame = requestAnimationFrame(autoScrollTouch);
