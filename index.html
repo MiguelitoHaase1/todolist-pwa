@@ -113,6 +113,7 @@
     /* ── Bell ───────────────────────────────── */
     #bell-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; }
     #bell-btn svg { width: 18px; height: 18px; }
+    #add-btn { font-size: 20px; line-height: 1; }
     .bell-count {
       position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px;
       display: flex; align-items: center; justify-content: center;
@@ -177,6 +178,18 @@
     }
     .work-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .work-chip.is-ready { border-color: var(--success); }
+
+    /* Do it now (108d608b) */
+    .field #edit-ask { min-height: 68px; }
+    .ask-send { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+    .ask-send button { min-height: 44px; padding: 6px 16px; flex: none; }
+    .ask-send button:disabled { opacity: 0.4; cursor: default; }
+    #edit-ask-note { color: var(--text-secondary); font-size: 14px; line-height: 1.35; }
+    .ask-line { margin-top: 10px; padding: 6px 10px; border-left: 2px solid var(--border-medium); background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+    .ask-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    .ask-words.is-full { display: block; white-space: pre-wrap; }
+    .ask-line button { min-height: 40px; margin: 4px 0 6px; }
+    .ask-line .act-meta a { color: inherit; display: inline-block; padding: 8px 0; text-underline-offset: 3px; }
 
     /* An agent was here and he hasn't opened the card. Same yellow as the bell. */
     .agent-mark { position: absolute; top: -6px; left: -6px; width: 14px; height: 14px; background: var(--marker); border: 1px solid var(--text); }
@@ -805,6 +818,7 @@
 <header id="top-bar">
   <h1><svg viewBox="0 0 138 98" aria-hidden="true"><path fill="#161F36" d="M0 0h42v42H0zM48 0h42v42H48zM48 48h42v50H48z"/><path fill="#BB452F" d="M96 0h42v42H96z"/></svg>Tasks</h1>
   <div class="header-actions">
+    <button class="header-btn" id="add-btn" title="New task" aria-label="New task" hidden>+</button>
     <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10.5 20.5h3"/></svg>
       <span class="bell-count" id="bell-count" hidden></span>
@@ -851,6 +865,12 @@
     <div class="field">
       <label>Title</label>
       <input type="text" id="edit-title" />
+    </div>
+    <div class="field" id="edit-ask-field">
+      <label for="edit-ask">Do it now</label>
+      <textarea id="edit-ask" maxlength="1500" rows="2" placeholder="What should your PA do with this?"></textarea>
+      <div class="ask-send"><span id="edit-ask-note"></span><button type="button" class="header-btn primary" id="edit-ask-send" disabled>Send to PA</button></div>
+      <div id="edit-asks"></div>
     </div>
     <div class="field">
       <label>Description <button type="button" class="btn-preview" id="edit-description-preview" title="Preview as markdown">Preview</button><button type="button" class="btn-expand" id="edit-description-expand" title="Open fullscreen editor">&#9974; Expand</button></label>
@@ -1133,6 +1153,7 @@
     document.getElementById('invite').hidden = gate !== 'invite';
     document.getElementById('gate').hidden = !shut;
     document.getElementById('board').hidden = shut;
+    document.getElementById('add-btn').hidden = shut;
     if (shut) document.getElementById('bell-btn').hidden = true;
     const wrong = gate === 'wrong-account';
     document.getElementById('gate-title').textContent = wrong ? 'That account can\'t open this board.' : 'This board is locked.';
@@ -1401,10 +1422,10 @@
   let toastTimer;
   let pendingUndo = null;
 
-  function toast(html, undoFn) {
+  function toast(html, undoFn, undoLabel = 'Undo') {
     const el = document.getElementById('status');
     pendingUndo = null;
-    const undoLink = undoFn ? '<a class="toast-undo" id="toast-undo">Undo</a>' : '';
+    const undoLink = undoFn ? `<a class="toast-undo" id="toast-undo">${undoLabel}</a>` : '';
     el.innerHTML = html + undoLink;
     el.classList.add('visible');
     clearTimeout(toastTimer);
@@ -1640,7 +1661,7 @@
     if (!work) return '';
     const only = work.links.length === 1 ? work.links[0] : null;
     const cls = `work-chip${work.ready ? ' is-ready' : ''}`;
-    const inner = `<span>${escHtml(work.ready ? (only?.label ?? work.title) : `${work.agent} is working on it`)}</span>`;
+    const inner = `<span>${escHtml(work.ready ? (only?.label ?? work.title) : (work.label ?? `${work.agent} is working on it`))}</span>`;
     return only
       ? `<a class="${cls}" draggable="false" href="${escHtml(only.url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`
       : `<div class="${cls}">${inner}</div>`;
@@ -2093,7 +2114,10 @@
 
     // Add task — More opens the full card
     document.querySelectorAll('.add-btn-more').forEach(btn => {
-      btn.addEventListener('click', () => openCreateSheet(btn.dataset.date));
+      btn.addEventListener('click', () => {
+        const form = btn.closest('.add-task-form');
+        openCreateSheet(btn.dataset.date, form.querySelector('.add-title').value, form.querySelector('.add-priority').value);
+      });
     });
 
     // Add task — save
@@ -2273,9 +2297,10 @@
     if (!editingId) return '';
     const task = tasks.find(t => t.id === editingId);
     if (!task) { // done, dropped or taken off the board
+      if (askDrafts[editingId]?.trim()) return 'This task just left the board. Send what you wrote to your PA now, Save doesn\'t keep that.';
       if (Object.keys(sheetEdits(sheetOpened, readSheet())).length) return 'This task just left the board. Save still keeps what you wrote.';
       closeSheet();
-      return '';
+      return 'This task just left the board.';
     }
     const now = sheetValues(task);
     const { form, kept } = freshSheet(sheetOpened, readSheet(), now);
@@ -2297,6 +2322,9 @@
     setSheetMode('edit');
     sheetNewsFor = null;
     askReasonFor = null;
+    document.getElementById('edit-ask').value = askDrafts[taskId] ?? '';
+    readyToSend();
+    showSheetAsks();
     showSheetActions(taskId, actionId);
     markCardSeen(taskId);
     document.getElementById('edit-modal').classList.add('open');
@@ -2356,6 +2384,10 @@
     if (SB_URL && taskId && editingId === taskId) draw();
   }
 
+  function dropMark(taskId) {
+    if (!cardMarks.has(taskId)) document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
+  }
+
   /** He opened the card and saw it all, or only tapped the link to one piece of work. */
   function markCardSeen(taskId, onlyId = null) {
     const seen = actions.filter(a => a.task_id === taskId && isNewOnCard(a) && (!onlyId || a.id === onlyId));
@@ -2364,7 +2396,7 @@
     for (const a of seen) { a.card_seen_at = now; a.seen_at ??= now; }
     sortOutCards();
     renderBell();
-    if (!cardMarks.has(taskId)) document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
+    dropMark(taskId);
     if (!SB_URL) return;
     sbFetch(`${SB_URL}/rest/v1/agent_actions?id=in.(${seen.map(a => a.id).join(',')})`, {
       method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ card_seen_at: now, seen_at: now }),
@@ -2497,21 +2529,22 @@
     document.querySelector('#edit-modal h2').textContent = creating ? 'New task' : 'Edit Task';
     document.getElementById('edit-save').textContent = creating ? 'Add' : 'Save';
     document.getElementById('edit-drop').style.display = creating ? 'none' : '';
+    document.getElementById('edit-ask-field').hidden = creating; // it isn't on the board yet
   }
 
-  function openCreateSheet(date) {
-    const form = document.querySelector(`.add-task-form[data-date="${date}"]`);
+  /** From More in a column with what he typed there, or from the plus in the top bar. */
+  function openCreateSheet(date, title = '', priority = '3') {
     editingId = null;
     creatingDate = date;
-    document.getElementById('edit-title').value = form.querySelector('.add-title').value;
+    document.getElementById('edit-title').value = title;
     document.getElementById('edit-description').value = '';
-    document.getElementById('edit-priority').value = form.querySelector('.add-priority').value;
+    document.getElementById('edit-priority').value = priority;
     document.getElementById('edit-date').value = date;
     setSheetMode('create');
     showSheetActions(null);
     document.getElementById('edit-modal').classList.add('open');
     showSheetFiles(null);
-    document.getElementById('edit-description').focus();
+    document.getElementById(title ? 'edit-description' : 'edit-title').focus();
   }
 
   // Closing never touches the quick-add line, so Cancel returns him to it
@@ -2539,12 +2572,14 @@
     saveBtn.disabled = true;
     try {
       const created = await createTask(draft);
-      tasks.push(created || { id: 'local-' + Date.now(), ...draft, status: 'open' });
+      const task = created || { id: 'local-' + Date.now(), ...draft, status: 'open' };
+      tasks.push(task);
       // A slow network: he may have closed this sheet and opened another
       // card meanwhile. Only close the sheet if it is still this one.
       if (creatingDate === date) closeSheet();
       buildBoard();
-      toast(`<span class="toast-action">+ Added</span><br><span class="toast-task">${truncate(draft.title)}</span>`);
+      scrollToCard(task.id);
+      toast(`<span class="toast-action">+ Added</span> ${friendlyDate(draft.due_date)}<br><span class="toast-task">${truncate(draft.title)}</span>`);
       if (created && files.length) { await uploadPending(created.id, files); buildBoard(); }
     } catch (err) {
       console.error(err);
@@ -2554,6 +2589,7 @@
     }
   }
 
+  document.getElementById('add-btn').addEventListener('click', () => openCreateSheet(localDateStr(1)));
   document.getElementById('edit-cancel').addEventListener('click', closeSheet);
 
   document.getElementById('edit-modal').addEventListener('click', e => {
@@ -2707,16 +2743,10 @@
     const task = tasks.find(t => t.id === editingId) ?? sheetTask;
     const updates = sheetEdits(sheetOpened, readSheet());
 
-    if ('title' in updates) emitEvent(task.id, 'title_changed', task.title, updates.title);
-    if ('priority' in updates) emitEvent(task.id, 'priority_changed', String(task.priority), String(updates.priority));
-    if ('due_date' in updates) emitEvent(task.id, 'deferred', task.due_date, updates.due_date);
-    // A new level or a new day starts the card at its P level.
-    if ('priority' in updates || 'due_date' in updates) updates.sort_order = null;
-    Object.assign(task, updates);
+    const unsent = askDrafts[task.id]?.trim() ? ' What you wrote to your PA isn\'t sent yet.' : '';
 
-    document.getElementById('edit-modal').classList.remove('open');
-    editingId = null;
-    buildBoard();
+    closeSheet();
+    const saved = saveEdits(task, updates);
 
     if (Object.keys(updates).length > 0) {
       const changes = [];
@@ -2724,12 +2754,169 @@
       if ('description' in updates) changes.push('description');
       if ('priority' in updates) changes.push(`priority → P${updates.priority}`);
       if (updates.due_date) changes.push(`date → ${friendlyDate(updates.due_date)}`);
-      toast(`<span class="toast-action">Saved</span> ${changes.join(', ')}<br><span class="toast-task">${truncate(task.title)}</span>`);
-      try {
-        await inOrder(() => patchTask(task.id, updates));
-        if ('sort_order' in updates && tasks.includes(task)) await pinLanding(task);
-      } catch { toast('Save failed'); }
+      toast(`<span class="toast-action">Saved</span> ${changes.join(', ')}.${unsent}<br><span class="toast-task">${truncate(task.title)}</span>`);
+      try { await saved; } catch { toast('Save failed'); }
+    } else if (unsent) toast(unsent);
+  });
+
+  /** His changes to a card, on the board at once and then to the database. Throws when that fails. */
+  async function saveEdits(task, updates) {
+    if ('title' in updates) emitEvent(task.id, 'title_changed', task.title, updates.title);
+    if ('priority' in updates) emitEvent(task.id, 'priority_changed', String(task.priority), String(updates.priority));
+    if ('due_date' in updates) emitEvent(task.id, 'deferred', task.due_date, updates.due_date);
+    // A new level or a new day starts the card at its P level.
+    if ('priority' in updates || 'due_date' in updates) updates.sort_order = null;
+    Object.assign(task, updates);
+    buildBoard();
+    if (Object.keys(updates).length === 0) return;
+    await inOrder(() => patchTask(task.id, updates));
+    if ('sort_order' in updates && tasks.includes(task)) await pinLanding(task);
+  }
+
+  // ── Do it now (108d608b) ────────────────────────────────────────────────
+  // What he types goes to #pa on Discord, where his PA starts on it at once.
+  // ask_pa() only takes it from him; a program on the Mac mini does the posting.
+  // The PA answers on the card, through the same rows as every other agent.
+
+  // --- ask helpers ---
+  /** Where a prompt is. Taken: the PA put something on the card since, and that says more. */
+  function askState(ask, actions, now) {
+    const sent = new Date(ask.created_at);
+    const minutes = (now - sent) / 60000;
+    const answers = actions.filter(a => a.agent === 'PA' && a.task_id === ask.task_id && new Date(a.created_at) > sent);
+    const taken = answers.length > 0;
+    const text = ask.error ? `Your PA ${ask.error}`
+      : taken ? 'Your PA took it'
+      : ask.posted_at ? (minutes < 10 ? 'With your PA' : 'No sign from your PA yet. Look in #pa')
+      : minutes < 1 ? 'On its way to your PA'
+      : ask.claimed_at ? 'May have started. Look in #pa' : 'Waiting for the Mac mini. Is it on?';
+    const waiting = !ask.error && minutes < 30 && (!taken || answers.some(a => a.status === 'working'));
+    return { text, taken, waiting };
+  }
+
+  /** Task id → what its card says about his latest prompt, until the PA has something there itself. */
+  function askOnCards(asks, actions, now) {
+    const cards = {};
+    for (const ask of [...asks].sort((x, y) => new Date(y.created_at) - new Date(x.created_at))) {
+      if (ask.task_id in cards || now - new Date(ask.created_at) > 24 * 3600000) continue;
+      const { text, taken } = askState(ask, actions, now);
+      cards[ask.task_id] = taken ? null : { label: text, links: [] };
     }
+    return Object.fromEntries(Object.entries(cards).filter(([, c]) => c));
+  }
+
+  /** The same words on a card keep their id, so trying again can't start the work twice. */
+  function tryId(last, words, newId) {
+    return last?.words === words ? last : { words, id: newId() };
+  }
+  // --- end ask helpers ---
+
+  let asks = [];        // the latest prompts, newest first
+  const askDrafts = {}; // task id → what he wrote and hasn't sent
+  const askTries = {};  // task id → the words and id of a prompt that didn't get through yet
+  const sending = new Set(); // cards whose prompt is on the line, no double taps
+  let askTimer;
+
+  async function fetchAsks() {
+    if (!SB_URL || !SB_KEY) return asks;
+    try {
+      const res = await sbFetch(`${SB_URL}/rest/v1/task_asks?select=id,task_id,words,created_at,claimed_at,posted_at,link,error&order=created_at.desc&limit=50`, { headers: sbHeaders() });
+      if (!res.ok) throw new Error(`Asks failed: ${res.status}`);
+      return await res.json();
+    } catch (err) { console.error(err); return null; }
+  }
+
+  function showSheetAsks() {
+    const now = new Date();
+    document.getElementById('edit-asks').innerHTML = asks.filter(a => a.task_id === editingId).slice(0, 3).map(a => `
+      <div class="ask-line">
+        <div class="ask-words${a.error ? ' is-full' : ''}">${escHtml(a.words)}</div>
+        <div class="act-meta">${escHtml(askState(a, actions, now).text)} · ${timeAgo(a.created_at, now)}${webLinks([{ url: a.link }]).map(l => ` · <a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">Open in #pa</a>`).join('')}</div>
+        ${a.error?.startsWith("didn't start") ? `<button type="button" class="header-btn" data-again="${escHtml(a.id)}">Use these words again</button>` : ''}
+      </div>`).join('');
+  }
+
+  const ASK_NOTE = 'It reads this card and starts right away.';
+  function readyToSend(note = ASK_NOTE) {
+    document.getElementById('edit-ask-send').disabled = sending.has(editingId) || !document.getElementById('edit-ask').value.trim();
+    document.getElementById('edit-ask-note').textContent = note;
+  }
+
+  async function sendAsk() {
+    const id = editingId;
+    const words = document.getElementById('edit-ask').value.trim();
+    if (!id || !words || sending.has(id)) return;
+    const attempt = askTries[id] = tryId(askTries[id], words, () => crypto.randomUUID());
+    let problem = 'Your changes to the card didn\'t save, so nothing was sent. Try again.';
+    sending.add(id);
+    readyToSend('Sending…');
+    try {
+      // The PA reads the card from the database, so what he just typed there goes first.
+      const task = tasks.find(t => t.id === id) ?? sheetTask;
+      const form = readSheet();
+      const edits = sheetEdits(sheetOpened, form);
+      if (Object.keys(edits).length) {
+        await saveEdits(task, edits);
+        if (editingId === id) sheetOpened = { ...sheetOpened, ...form };
+      }
+      problem = null;
+      const ask = SB_URL ? await sbRpc('ask_pa', { p_id: attempt.id, p_task_id: id, p_words: words })
+        : { id: attempt.id, task_id: id, words, created_at: new Date().toISOString() };
+      asks = [ask, ...asks.filter(a => a.id !== ask.id)];
+    } catch (err) {
+      console.error(err);
+      sending.delete(id);
+      if (editingId === id) readyToSend(problem ?? `Not sent: ${err.message}`);
+      else toast(escHtml(`Your PA didn't get it: ${err.message}`));
+      return;
+    }
+    sending.delete(id);
+    delete askTries[id];
+    // He can have typed on while it was on the line. That stays, and so does the card.
+    const more = askDrafts[id]?.trim() !== words;
+    if (!more) delete askDrafts[id];
+    if (editingId === id) {
+      if (!more) document.getElementById('edit-ask').value = '';
+      if (more || Object.keys(sheetEdits(sheetOpened, readSheet())).length) { readyToSend(); showSheetAsks(); }
+      else closeSheet();
+    }
+    sortOutCards();
+    buildBoard();
+    toast('<span class="toast-action">Sent to your PA.</span> The result lands on this card.');
+    watchAsks();
+  }
+
+  /** While his PA is busy, look now and then, so the result shows up by itself. */
+  function watchAsks() {
+    clearTimeout(askTimer);
+    if (!SB_URL || !asks.some(a => askState(a, actions, new Date()).waiting)) return;
+    askTimer = setTimeout(async () => {
+      if (document.visibilityState === 'visible' && !isBusy()) {
+        const [rows, sent] = await Promise.all([fetchInbox(), fetchAsks()]);
+        const looks = (list, says) => JSON.stringify(list.map(says));
+        const news = (rows && looks(rows, a => [a.id, a.status, a.title]) !== looks(actions, a => [a.id, a.status, a.title]))
+          || (sent && looks(sent, a => askState(a, rows ?? actions, new Date()).text) !== looks(asks, a => askState(a, actions, new Date(loadedAt)).text));
+        if (news) await loadTasks({ byItself: true }); // only then, a redraw can get in the way of his scrolling
+      }
+      watchAsks();
+    }, 8000);
+  }
+
+  document.getElementById('edit-ask').addEventListener('input', e => {
+    askDrafts[editingId] = e.target.value;
+    readyToSend();
+  });
+  document.getElementById('edit-ask').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAsk(); }
+  });
+  document.getElementById('edit-ask-send').addEventListener('click', sendAsk);
+  document.getElementById('edit-asks').addEventListener('click', e => {
+    const again = asks.find(a => a.id === e.target.closest('[data-again]')?.dataset.again);
+    if (!again) return;
+    const box = document.getElementById('edit-ask');
+    box.value = [box.value.trim(), again.words].filter(Boolean).join('\n\n'); // what he was writing stays
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.focus();
   });
 
   // ── Inbox (84430bc4) ────────────────────────────────────────────────────
@@ -2737,7 +2924,12 @@
   // first live in database functions, so the board only shows and answers.
 
   // --- inbox helpers ---
-  function sortInbox(actions) {
+  /** He said it's good, so it's off the list. An undo after that is news again. */
+  function checkedOff(a) {
+    return !!a.good_at && ['applied', 'accepted', 'ready'].includes(a.status);
+  }
+  function sortInbox(all) {
+    const actions = all.filter(a => !checkedOff(a));
     return {
       ask: actions.filter(a => a.status === 'pending'),
       work: actions.filter(a => a.kind === 'work'),
@@ -2751,6 +2943,13 @@
   }
   function bellCount(actions) {
     return actions.filter(a => a.status === 'pending' || isNews(a)).length;
+  }
+
+  /** The buttons on a row: what he can answer, the word on it, and which one stands out. */
+  function answersFor(a) {
+    if (a.status === 'pending') return [['accept', 'Accept', ' primary'], ['reject', 'Reject', '']];
+    if (!['applied', 'accepted', 'ready'].includes(a.status)) return [];
+    return [...(a.good_at ? [] : [['good', 'Good', '']]), ...(a.kind === 'work' ? [] : [['undo', 'Undo', '']])];
   }
 
   function webLinks(links) {
@@ -2855,7 +3054,7 @@
     if (!SB_URL || !SB_KEY) return DEMO_ACTIONS;
     try {
       const res = await sbFetch(
-        `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,action,tasks(title,due_date,priority,status)&order=created_at.desc&limit=150`,
+        `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,good_at,action,tasks(title,due_date,priority,status)&order=created_at.desc&limit=150`,
         { headers: sbHeaders() }
       );
       if (!res.ok) throw new Error(`Inbox failed: ${res.status}`);
@@ -2864,7 +3063,7 @@
   }
 
   function sortOutCards() {
-    cardWork = workOnCards(actions);
+    cardWork = { ...workOnCards(actions), ...askOnCards(asks, actions, new Date()) };
     cardMarks = new Set(actions.filter(isNewOnCard).map(a => a.task_id));
   }
 
@@ -2899,9 +3098,7 @@
     const { heading, doing, facts } = inSheet ? { heading: a.title } : rowHead(a, onBoard ?? a.tasks ?? newTask);
     const toCard = onBoard && !inSheet ? ' data-open-card' : '';
     const busy = answering.has(a.id) ? ' disabled' : '';
-    const answers = a.status === 'pending' ? [['accept', 'Accept', ' primary'], ['reject', 'Reject', '']]
-      : (a.kind !== 'work' && !over) ? [['undo', 'Undo', '']] : [];
-    const buttons = answers.map(([d, label, look]) => `<button class="header-btn${look}" data-decide="${d}"${busy}>${label}</button>`).join('')
+    const buttons = answersFor(a).map(([d, label, look]) => `<button class="header-btn${look}" data-decide="${d}"${busy}>${label}</button>`).join('')
       + (toCard ? `<button class="header-btn"${toCard}>Open card</button>` : '');
     const reason = askReasonFor === a.id
       ? `<form class="act-reason"><input type="text" maxlength="1000" placeholder="Why? Your agents learn from it" aria-label="Why" /><button class="header-btn">Save</button></form>`
@@ -2916,7 +3113,7 @@
         ${a.why ? `<div class="act-why">${escHtml(a.why)}</div>` : ''}
         ${changesOn(a).map(c => `<div class="act-changed"><b>${c.label}</b><span class="act-text">${withLinks(c.text)}</span></div>`).join('')}
         ${linksHtml(webLinks(a.links))}
-        <div class="act-meta">${[STATUS_WORDS[a.status], a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
+        <div class="act-meta">${[checkedOff(a) ? 'You said good' : STATUS_WORDS[a.status], a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
         ${reason}
         ${buttons ? `<div class="act-buttons">${buttons}</div>` : ''}
       </article>`;
@@ -2927,7 +3124,7 @@
     const section = (title, list) => list.length ? `<h3>${title}</h3>${list.map(a => actionHtml(a, newInInbox.has(a.id))).join('')}` : '';
     drawRows(document.getElementById('inbox-list'),
       section('Waiting for your answer', ask) + section('Work on your tasks', work) + section('Done for you', done)
-      || '<div class="inbox-empty">Nothing yet. What your agents do on this board shows up here, and you can undo it.</div>');
+      || (actions.length ? '<div class="inbox-empty">All checked off.</div>' : '') || '<div class="inbox-empty">Nothing yet. What your agents do on this board shows up here, and you can undo it.</div>');
   }
 
   async function openInbox() {
@@ -2956,7 +3153,33 @@
     const a = actions.find(a => a.id === id);
     closeInbox();
     openEditModal(a.task_id, a.id);
-    document.querySelector(`.task-card[data-id="${a.task_id}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
+    scrollToCard(a.task_id);
+  }
+
+  function scrollToCard(taskId) {
+    document.querySelector(`.task-card[data-id="${taskId}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
+  }
+
+  /** Off the list at once. If the database says no, it comes back. */
+  async function sayGood(id, good = true) {
+    const before = actions.find(a => a.id === id);
+    const put = fields => {
+      actions = actions.map(a => a.id === id ? { ...a, ...fields } : a);
+      sortOutCards();
+      renderBell();
+      dropMark(before.task_id);
+      renderActions();
+    };
+    const now = new Date().toISOString();
+    put({ good_at: good ? now : null, seen_at: before.seen_at ?? now, card_seen_at: before.card_seen_at ?? now });
+    if (good) toast('<span class="toast-action">Checked off.</span>', () => sayGood(id, false), 'Put it back');
+    if (!SB_URL) return;
+    try { await sbRpc('agent_good', { p_id: id, p_good: good }); }
+    catch (err) {
+      console.error(err);
+      put({ good_at: before.good_at, seen_at: before.seen_at, card_seen_at: before.card_seen_at });
+      toast(escHtml(`That didn't work: ${err.message}`));
+    }
   }
 
   function closeInbox() {
@@ -3027,6 +3250,7 @@
       const btn = e.target.closest('[data-decide]');
       if (!btn) return;
       const row = btn.closest('.act');
+      if (btn.dataset.decide === 'good') { sayGood(row.dataset.id); return; }
       row.querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
       answer(row.dataset.id, btn.dataset.decide);
     });
@@ -3048,19 +3272,21 @@
   // ── Load ────────────────────────────────────────────────────────────────
   let loadedAt = 0;
 
-  /** He is writing, dragging or reading something a redraw would take away. */
+  /** He is writing, dragging or reading something a redraw would take away. An open card isn't: it keeps what he types. */
   function isBusy() {
-    return !!(document.querySelector('.modal-overlay.open, .add-task-form.open, #inbox.open') || touchDrag || draggedId);
+    return !!(touchDrag || draggedId || answering.size || document.querySelector('.add-task-form.open, #inbox.open')
+      || (!editingId && document.querySelector('.modal-overlay.open')));
   }
 
   async function loadTasks({ byItself = false } = {}) {
     try {
       await commitAllPriorities(); // or the reload would undo taps still settling
       const savesBefore = saves;
-      const [access, loaded, rows] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), fetchInbox(), loadAttachmentCounts()]);
+      const [access, loaded, rows, sent] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), fetchInbox(), fetchAsks(), loadAttachmentCounts()]);
       // What came back may be older than what he did while it was on its way.
       if (byItself && (isBusy() || saves !== savesBefore)) return;
       if (rows) actions = rows; // or keep what we had
+      if (sent) asks = sent;
       sortOutCards();
       renderBell();
       const gate = gateFor(access, !!readSession());
@@ -3071,6 +3297,8 @@
       buildBoard();
       const typing = refreshSheet();
       if (typing) toast(typing);
+      if (editingId) { showSheetAsks(); showSheetActions(editingId); }
+      watchAsks();
       if (!SB_URL) toast('Demo mode');
     } catch (err) {
       toast('Error loading tasks');

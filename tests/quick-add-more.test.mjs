@@ -52,7 +52,7 @@ describe("quick add more wiring", () => {
   });
   it("More opens the edit sheet in create mode", () => {
     assert.match(html, /\.add-btn-more'\)\.forEach[\s\S]{0,200}openCreateSheet\(/);
-    assert.match(html, /function openCreateSheet\(date\)/);
+    assert.match(html, /function openCreateSheet\(date, /);
   });
   it("create mode hides Drop and names the sheet 'New task'", () => {
     const fn = html.slice(html.indexOf("function setSheetMode"), html.indexOf("function setSheetMode") + 600);
