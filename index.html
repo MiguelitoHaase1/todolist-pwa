@@ -793,7 +793,7 @@
     :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" integrity="sha384-zbcZAIxlvJtNE3Dp5nxLXdXtXyxwOdnILY1TDPVmKFhl4r4nSUG1r8bcFXGVa4Te" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js" integrity="sha384-vdScihEZCfbPnBQf+lc7LgXUdJVYyhC3yWHUW5C5P5GpHRqVnaM6HJELJxT6IqwM" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
 </head>
 <body>
 
@@ -1068,19 +1068,28 @@
         return (await requestSession('refresh_token', { refresh_token: session.refresh_token })).access_token;
       } catch (err) {
         // Only a clear no ends the session. Offline or a server error doesn't.
-        if (err.status >= 400 && err.status < 500 && err.status !== 429) localStorage.removeItem(SESSION_KEY);
-        else throw err;
-        return null;
+        if (!(err.status >= 400 && err.status < 500 && err.status !== 429)) throw err;
+        localStorage.removeItem(SESSION_KEY);
+        showGate('sign-in');
+        throw new Error('Signed out');
       }
     };
     return navigator.locks ? navigator.locks.request('board-session', renew) : renew();
   }
 
+  let saves = 0; // goes up when a save starts and when it ends
+
   /** fetch, as him. Everything that touches tasks or files goes through here. */
   async function sbFetch(url, options = {}) {
-    const token = await accessToken();
-    const headers = token ? { ...options.headers, Authorization: `Bearer ${token}` } : options.headers;
-    return fetch(url, { ...options, headers });
+    const isSave = !!options.method && !url.endsWith('/rpc/board_access');
+    if (isSave) saves++;
+    try {
+      const token = await accessToken();
+      const headers = token ? { ...options.headers, Authorization: `Bearer ${token}` } : options.headers;
+      return await fetch(url, { ...options, headers });
+    } finally {
+      if (isSave) saves++;
+    }
   }
 
   async function startSignIn() {
@@ -1335,6 +1344,7 @@
       headers: sbHeaders(),
     });
     if (!res.ok) throw new Error(`Remove failed: ${res.status}`);
+    if ((await res.json()).length === 0) throw new Error('Remove changed nothing');
     attachmentCounts[att.task_id] = Math.max(0, (attachmentCounts[att.task_id] || 1) - 1);
     emitEvent(att.task_id, 'file_removed', att.filename, null);
     // The row is gone, so the board no longer shows it; the object is best effort.
@@ -1711,6 +1721,38 @@
     }
   }
 
+  /** Done or dropped. The card leaves at once, and comes back if that can't be saved. */
+  async function closeTask(id, status) {
+    const task = tasks.find(t => t.id === id);
+    if (!task) return;
+    const snapshot = { ...task };
+    tasks = tasks.filter(t => t.id !== id);
+    buildBoard();
+    const putBack = () => {
+      if (!tasks.some(t => t.id === id)) tasks.push(snapshot);
+      buildBoard();
+    };
+    const undo = () => {
+      putBack();
+      inOrder(() => patchTask(id, { status: 'open' })).catch(() => {
+        toast('Undo failed — reloading');
+        loadTasks();
+      });
+    };
+    toast(`<span class="toast-action">${status === 'done' ? '✓ Done' : 'Dropped'}</span><br><span class="toast-task">${truncate(snapshot.title)}</span>`, undo);
+    if (status === 'done') openDoneNote(snapshot, undo); // never awaited: the tick is saved below
+    try {
+      await inOrder(() => patchTask(id, { status }));
+      emitEvent(id, 'status_changed', 'open', status);
+    } catch (err) {
+      console.error(err);
+      putBack();
+      // Unless he is already writing the note: that can still be saved.
+      if (status === 'done' && !document.getElementById('done-note-text').value.trim()) closeDoneNote();
+      toast('Not saved, so the card is back. Try again.');
+    }
+  }
+
   // The ink line only shows for a drop in the card's own column: anywhere
   // else the card lands at its P level, not under the pointer.
   function showDropMarker(zone, clientY) {
@@ -1924,45 +1966,17 @@
 
     // Done
     document.querySelectorAll('.done-btn').forEach(btn => {
-      btn.addEventListener('click', async e => {
+      btn.addEventListener('click', e => {
         e.stopPropagation();
-        const id = btn.dataset.id;
-        const task = tasks.find(t => t.id === id);
-        if (!task) return;
-        const snapshot = { ...task };
-        tasks = tasks.filter(t => t.id !== id);
-        buildBoard();
-        const undoDone = () => { tasks.push(snapshot); buildBoard(); patchTask(id, { status: 'open' }); };
-        toast(
-          `<span class="toast-action">✓ Done</span><br><span class="toast-task">${truncate(snapshot.title)}</span>`,
-          undoDone
-        );
-        openDoneNote(snapshot, undoDone);   // never awaited: the tick is already saved below
-        try {
-          await patchTask(id, { status: 'done' });
-          emitEvent(id, 'status_changed', 'open', 'done');
-        } catch { /* best effort */ }
+        closeTask(btn.dataset.id, 'done');
       });
     });
 
     // Drop (✕ top right)
     document.querySelectorAll('.drop-x').forEach(btn => {
-      btn.addEventListener('click', async e => {
+      btn.addEventListener('click', e => {
         e.stopPropagation();
-        const id = btn.dataset.id;
-        const task = tasks.find(t => t.id === id);
-        if (!task) return;
-        const snapshot = { ...task };
-        tasks = tasks.filter(t => t.id !== id);
-        buildBoard();
-        toast(
-          `<span class="toast-action">Dropped</span><br><span class="toast-task">${truncate(snapshot.title)}</span>`,
-          () => { tasks.push(snapshot); buildBoard(); patchTask(id, { status: 'open' }); }
-        );
-        try {
-          await patchTask(id, { status: 'dropped' });
-          emitEvent(id, 'status_changed', 'open', 'dropped');
-        } catch { /* best effort */ }
+        closeTask(btn.dataset.id, 'dropped');
       });
     });
 
@@ -2516,24 +2530,12 @@
     }
   })();
 
-  document.getElementById('edit-drop').addEventListener('click', async () => {
+  document.getElementById('edit-drop').addEventListener('click', () => {
     if (!editingId) return;
     const id = editingId;
-    const task = tasks.find(t => t.id === id);
-    if (!task) return;
-    const snapshot = { ...task };
     document.getElementById('edit-modal').classList.remove('open');
     editingId = null;
-    tasks = tasks.filter(t => t.id !== id);
-    buildBoard();
-    toast(
-      `<span class="toast-action">Dropped</span><br><span class="toast-task">${truncate(snapshot.title)}</span>`,
-      () => { tasks.push(snapshot); buildBoard(); patchTask(id, { status: 'open' }); }
-    );
-    try {
-      await patchTask(id, { status: 'dropped' });
-      emitEvent(id, 'status_changed', 'open', 'dropped');
-    } catch { /* best effort */ }
+    closeTask(id, 'dropped');
   });
 
   document.getElementById('edit-save').addEventListener('click', async () => {
@@ -2787,10 +2789,18 @@
   // ── Load ────────────────────────────────────────────────────────────────
   let loadedAt = 0;
 
-  async function loadTasks() {
+  /** He is writing, dragging or reading something a redraw would take away. */
+  function isBusy() {
+    return !!(document.querySelector('.modal-overlay.open, .add-task-form.open, #inbox.open') || touchDrag || draggedId);
+  }
+
+  async function loadTasks({ byItself = false } = {}) {
     try {
       await commitAllPriorities(); // or the reload would undo taps still settling
+      const savesBefore = saves;
       const [access, loaded] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), loadAttachmentCounts(), loadInbox()]);
+      // What came back may be older than what he did while it was on its way.
+      if (byItself && (isBusy() || saves !== savesBefore)) return;
       const gate = gateFor(access, !!readSession());
       showGate(gate);
       loadedAt = Date.now();
@@ -2804,16 +2814,15 @@
     }
   }
 
-  document.getElementById('refresh-btn').addEventListener('click', loadTasks);
+  document.getElementById('refresh-btn').addEventListener('click', () => loadTasks());
 
   // Agents work while the app is closed, so coming back to it shows their
   // changes. Not while he is in the middle of something.
   document.addEventListener('visibilitychange', () => {
-    const busy = document.querySelector('.modal-overlay.open, .add-task-form.open, #inbox.open') || touchDrag || draggedId;
-    if (document.visibilityState === 'visible' && !busy && Date.now() - loadedAt > 60000) loadTasks();
+    if (document.visibilityState === 'visible' && !isBusy() && Date.now() - loadedAt > 60000) loadTasks({ byItself: true });
   });
 
-  finishSignIn().then(loadTasks);
+  finishSignIn().then(() => loadTasks());
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
