@@ -24,7 +24,7 @@ describe("Time To Build look", () => {
     assert.match(html, /family=IBM\+Plex\+Mono/);
   });
   it("has square corners and no shadows", () => {
-    for (const [, v] of css.matchAll(/(?:border-radius|--radius-\w+): ([^;]+);/g)) assert.match(v, /^(0|var\(--radius-\w+\))$/);
+    assert.deepEqual([...css.matchAll(/border-radius: ([^;]+);/g)].map((m) => m[1]), ["0"]); // once, for everything
     for (const [, v] of css.matchAll(/box-shadow: ([^;]+);/g)) assert.equal(v, "none");
   });
   it("nothing is left of the old coral", () => {

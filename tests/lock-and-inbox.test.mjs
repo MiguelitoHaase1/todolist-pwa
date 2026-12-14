@@ -120,7 +120,7 @@ describe("inbox", () => {
   });
 
   it("answers go through the database function, with room for a reason", () => {
-    assert.match(html, /rpc\/agent_decide/);
+    assert.match(html, /sbRpc\('agent_decide'/);
     assert.match(html, /decide\([^)]*'feedback'/);
   });
 });

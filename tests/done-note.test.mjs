@@ -43,7 +43,7 @@ describe("done note wiring", () => {
     const start = html.indexOf("async function closeTask(");
     const block = html.slice(start, html.indexOf("// Drop (", start));
     const open = block.indexOf("openDoneNote(snapshot, undo)");
-    const save = block.indexOf("patchTask(id, { status }))");
+    const save = block.indexOf("await saved;");
     assert.ok(open !== -1, "✓ does not open the note");
     assert.ok(!/await\s+openDoneNote/.test(block), "the note must never be awaited");
     assert.ok(open < save, "the note should open at once, not after the save round-trip");

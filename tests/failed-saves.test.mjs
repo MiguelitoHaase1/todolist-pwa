@@ -20,19 +20,17 @@ async function close({ saves, status = "done", undoAfter = false }) {
   const log = { toasts: [], saved: [], reloads: 0, noteOpen: false, undo: null };
   const run = new Function("log", "saves", `
     let tasks = [{ id: "a", title: "A" }, { id: "b", title: "B" }];
-    let orderWrites = Promise.resolve();
     const document = { getElementById: () => ({ value: "" }) };
     const buildBoard = () => {}, emitEvent = () => {}, truncate = (t) => t, console = { error() {} };
     const toast = (text, undo) => { log.toasts.push(text); if (undo) log.undo = undo; };
     const openDoneNote = () => { log.noteOpen = true; }, closeDoneNote = () => { log.noteOpen = false; };
     const loadTasks = () => { log.reloads++; };
     const patchTask = async (id, u) => { if (!saves.shift()) throw new Error("no"); log.saved.push(u.status); };
-    ${fn("inOrder")}
     async ${fn("closeTask")}
-    return { closeTask, ids: () => tasks.map((t) => t.id).sort().join(), settled: () => orderWrites };
+    return { closeTask, ids: () => tasks.map((t) => t.id).sort().join() };
   `)(log, saves);
   await run.closeTask("a", status);
-  if (undoAfter) { log.undo(); await run.settled(); await new Promise((r) => setTimeout(r)); }
+  if (undoAfter) { log.undo(); await new Promise((r) => setTimeout(r)); }
   return { ...log, ids: run.ids() };
 }
 

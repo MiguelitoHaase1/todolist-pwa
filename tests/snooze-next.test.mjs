@@ -62,7 +62,7 @@ describe("board wiring", () => {
     assert.match(html, /class="task-card\$\{cardStateClass\(task, new Date\(\)\)\}"/);
   });
   it("moves the next mark with one RPC call", () => {
-    assert.match(html, /rest\/v1\/rpc\/set_next_task/);
+    assert.match(html, /sbRpc\('set_next_task'/);
   });
   it("puts the next card at the top of its column", () => {
     assert.match(html, /colTasks\.sort\(\(a, b\) => \(b\.is_next === true\) - \(a\.is_next === true\)\)/);
