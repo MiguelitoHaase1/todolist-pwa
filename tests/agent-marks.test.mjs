@@ -64,7 +64,7 @@ describe("what the card's sheet shows", () => {
 describe("wiring", () => {
   it("opening the card clears its mark, and saves that", () => {
     const at = html.indexOf("function openEditModal(");
-    assert.match(html.slice(at, html.indexOf("\n  }\n", at)), /showSheetActions\(taskId\);\s*markCardSeen\(taskId\)/);
+    assert.match(html.slice(at, html.indexOf("\n  }\n", at)), /showSheetActions\(taskId, actionId\);\s*markCardSeen\(taskId\)/);
     assert.match(html, /card_seen_at: now/);
   });
   it("opening the inbox doesn't", () => {

@@ -62,7 +62,7 @@ describe("the agents' part of the card", () => {
   it("a suggested rewrite says what goes and what comes", () => {
     assert.deepEqual(m().whatChanged({ description: "Short." }, { description: "Mine.\nOne" }), [
       { label: "New text", text: "Short." }, { label: "Removed", text: "Mine.\nOne" }]);
-    assert.match(fn("async function showSheetActions("), /'pending'/);
+    assert.match(fn("function changesOn("), /'pending'/);
   });
   it("never claims a text was added when the old one isn't known", () => {
     assert.deepEqual(m().whatChanged({ description: "Short." }, undefined), [{ label: "New text", text: "Short." }]);

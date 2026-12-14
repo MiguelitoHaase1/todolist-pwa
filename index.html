@@ -152,9 +152,12 @@
     .act { background: var(--surface); border: 1px solid var(--border); padding: 12px 14px; margin-bottom: 8px; }
     .act.is-new { border-left: 6px solid var(--marker); }
     .act.is-over { background: none; }
-    .act.is-over .act-title { text-decoration: line-through; color: var(--text-secondary); }
+    .act.is-over .act-what { text-decoration: line-through; color: var(--text-secondary); }
     .act-title { font-size: 17px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
     .act-why { color: var(--text-secondary); margin-top: 4px; overflow-wrap: anywhere; }
+    .act-facts { font: 400 13px/1.6 var(--mono); margin-top: 2px; }
+    .act-doing { margin-top: 6px; }
+    .act-head[data-open-card] { cursor: pointer; }
     .act-meta { color: var(--text-secondary); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
     .act-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
     .act-links a { color: var(--text-secondary); display: inline-flex; align-items: center; min-height: 32px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
@@ -178,6 +181,9 @@
     /* An agent was here and he hasn't opened the card. Same yellow as the bell. */
     .agent-mark { position: absolute; top: -6px; left: -6px; width: 14px; height: 14px; background: var(--marker); border: 1px solid var(--text); }
     .act-changed { margin-top: 8px; padding: 6px 10px; border-left: 2px solid var(--success); background: var(--bg); font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
+    .inbox-list .act-changed { max-height: none; overflow: visible; } /* no scrolling inside the scrolling */
+    .inbox-list .act-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
+    .inbox-list .act-text.is-full { display: block; }
     .act-changed a { color: inherit; text-underline-offset: 3px; }
     #edit-work summary { color: var(--text-secondary); font: 400 12px/32px var(--mono); cursor: pointer; }
     .act-changed b { font: 400 12px/1.6 var(--mono); color: var(--text-secondary); display: block; }
@@ -1379,10 +1385,10 @@
   const minutesAgo = n => new Date(Date.now() - n * 60000).toISOString();
   const DEMO_ACTIONS = [
     { id: 'a0', kind: 'did', action: 'edit', status: 'applied', agent: 'Claude', title: 'Added to the description', why: null, changes: { description: 'Use the new template.\n\nNote: last year\'s numbers are here: https://example.com/numbers' }, previous: { description: 'Use the new template.' }, links: [], created_at: minutesAgo(8), seen_at: null, task_id: 'demo-5', tasks: { title: 'Call with advisor' } },
-    { id: 'a1', kind: 'suggest', action: 'add', status: 'pending', agent: 'Claude', title: 'New task: send the deck to Anna on Thursday', why: 'You told her you would, in the call this morning.', links: [], created_at: minutesAgo(12), seen_at: null, task_id: null },
+    { id: 'a1', kind: 'suggest', action: 'add', status: 'pending', agent: 'Claude', title: 'New task: send the deck to Anna', changes: { title: 'Send the deck to Anna', due_date: localDateStr(3), priority: 1, description: 'She asked for the short version.' }, previous: {}, why: 'You told her you would, in the call this morning.', links: [], created_at: minutesAgo(12), seen_at: null, task_id: null },
     { id: 'a2', kind: 'work', action: 'work', status: 'ready', agent: 'Claude', title: 'Draft of the investor update', why: null, links: [{ label: 'Open the draft', url: 'https://example.com/draft' }], created_at: minutesAgo(50), seen_at: null, task_id: 'demo-6', card_seen_at: null, tasks: { title: 'Draft investor update' } },
     { id: 'a3', kind: 'work', action: 'work', status: 'working', agent: 'Claude', title: 'Comparing three options', why: null, links: [], created_at: minutesAgo(3), seen_at: null, task_id: 'demo-1', tasks: { title: 'Review Q2 roadmap' } },
-    { id: 'a4', kind: 'did', action: 'move', status: 'applied', agent: 'Claude', title: 'Moved "Call with advisor" to tomorrow', why: 'Today is full and the advisor is travelling.', links: [], created_at: minutesAgo(200), seen_at: null, task_id: 'demo-5' },
+    { id: 'a4', kind: 'did', action: 'move', status: 'applied', agent: 'Claude', title: 'Moved "Call with advisor" to tomorrow', changes: { due_date: localDateStr(1) }, previous: { due_date: localDateStr(0) }, why: 'Today is full and the advisor is travelling.', links: [], created_at: minutesAgo(200), seen_at: null, task_id: 'demo-5' },
     { id: 'a5', kind: 'did', action: 'done', status: 'undone', agent: 'Claude', title: 'Ticked off "Submit expense report"', why: 'The receipt mail was sent.', feedback: 'One receipt is still missing', links: [], created_at: minutesAgo(1600), seen_at: minutesAgo(1500), task_id: 'demo-00' },
   ];
 
@@ -1737,6 +1743,7 @@
     if (!task) return;
     const snapshot = { ...task };
     tasks = tasks.filter(t => t.id !== id);
+    for (const a of actions) if (a.task_id === id && a.tasks) a.tasks.status = status; // the inbox says so too
     buildBoard();
     const putBack = () => {
       if (!tasks.some(t => t.id === id)) tasks.push(snapshot);
@@ -2278,7 +2285,7 @@
     return kept.length ? `You were editing the ${kept.map(k => FIELD_WORDS[k]).join(' and ')}, so yours stays in the box. Save keeps it, Cancel drops it.` : '';
   }
 
-  function openEditModal(taskId) {
+  function openEditModal(taskId, actionId = null) {
     commitPriority(taskId); // settle pill taps first, so the sheet shows and saves the real P
     const task = tasks.find(t => t.id === taskId);
     if (!task) return;
@@ -2289,47 +2296,64 @@
     writeSheet(sheetOpened);
     setSheetMode('edit');
     sheetNewsFor = null;
-    sheetDetails = {};
     askReasonFor = null;
-    showSheetActions(taskId);
+    showSheetActions(taskId, actionId);
     markCardSeen(taskId);
     document.getElementById('edit-modal').classList.add('open');
     showSheetFiles(taskId);
   }
 
-  /** The top of the sheet: what agents did on this card, the new things marked. */
-  async function showSheetActions(taskId) {
-    const list = taskId ? cardActions(actions, taskId) : [];
-    const fresh = new Set(list.filter(isNewOnCard).map(a => a.id));
-    sheetNews = taskId === sheetNewsFor ? new Set([...sheetNews, ...fresh]) : fresh; // stay marked while the sheet is open
-    sheetNewsFor = taskId;
-    const draw = () => {
-      const typed = document.querySelector('#edit-work .act-reason input');
-      const reason = typed && { id: typed.closest('.act').dataset.id, text: typed.value, active: typed === document.activeElement };
-      // A suggestion has no before yet. What it would change is the task as it is now.
-      const before = a => a.status === 'pending' ? tasks.find(t => t.id === taskId) : (sheetDetails[a.id] ?? a).previous;
-      const rows = which => which.map(a =>
-        actionHtml(a, sheetNews.has(a.id), whatChanged((sheetDetails[a.id] ?? a).changes, before(a)))).join('');
-      const onTop = a => sheetNews.has(a.id) || a.kind === 'work';
-      const earlier = list.filter(a => !onTop(a));
-      document.getElementById('edit-work').innerHTML = rows(list.filter(onTop))
-        + (earlier.length ? `<details><summary>Earlier (${earlier.length})</summary>${rows(earlier)}</details>` : '');
-      const again = document.querySelector('#edit-work .act-reason input');
-      if (reason && again?.closest('.act').dataset.id === reason.id) { again.value = reason.text; if (reason.active) again.focus(); }
-    };
-    document.getElementById('edit-work-field').hidden = list.length === 0;
-    draw();
+  /** The change as he reads it, without the fields the agent sent but didn't change. */
+  function changesOn(a) {
+    const { changes, previous } = details[a.id] ?? a;
+    if (a.action === 'add') {
+      const { due_date, priority, ...rest } = changes ?? {}; // those two are on the top line
+      return whatChanged(rest).filter(c => !(c.label === 'Title' && saysName(a, c.text)));
+    }
+    // A suggestion has no before of its own, so that is the task as it is now.
+    const asked = a.status === 'pending' || a.status === 'rejected';
+    const before = asked ? tasks.find(t => t.id === a.task_id) : previous;
+    const real = Object.entries(changes ?? {}).filter(([k, v]) => asked ? !before || (before[k] ?? null) !== (v ?? null) : k in (before ?? {}));
+    return whatChanged(Object.fromEntries(real), before);
+  }
+
+  /** The old and new texts can be long, so they only come along when he opens a card or the inbox. */
+  async function loadDetails(list) {
     const ids = list.filter(a => a.kind !== 'work').map(a => a.id);
     if (!SB_URL || ids.length === 0) return;
     try {
-      // The old and new texts can be long, so they only come along when a card is opened.
       const res = await sbFetch(`${SB_URL}/rest/v1/agent_actions?select=id,changes,previous&id=in.(${ids.join(',')})`, { headers: sbHeaders() });
       if (!res.ok) throw new Error(`Details failed: ${res.status}`);
-      const details = await res.json();
-      if (editingId !== taskId) return;
-      for (const d of details) sheetDetails[d.id] = d;
-      draw();
+      for (const d of await res.json()) details[d.id] = d;
     } catch (err) { console.error(err); } // the titles are there already
+  }
+
+  /** Redraw a list of rows without losing the reason he is typing. */
+  function drawRows(box, html) {
+    const typed = box.querySelector('.act-reason input');
+    const reason = typed && { id: typed.closest('.act').dataset.id, text: typed.value, active: typed === document.activeElement };
+    box.innerHTML = html;
+    const again = box.querySelector('.act-reason input');
+    if (reason && again?.closest('.act').dataset.id === reason.id) { again.value = reason.text; if (reason.active) again.focus(); }
+  }
+
+  /** The top of the sheet: what agents did on this card, the new things marked. */
+  async function showSheetActions(taskId, actionId = null) {
+    if (taskId !== sheetNewsFor) sheetNews = new Set(actionId ? [actionId] : []);
+    sheetNewsFor = taskId; // what was new stays marked while the sheet is open
+    for (const a of actions) if (taskId && a.task_id === taskId && isNewOnCard(a)) sheetNews.add(a.id);
+    const list = taskId ? cardActions(actions, taskId, sheetNews) : [];
+    const draw = () => {
+      const rows = which => which.map(a => actionHtml(a, sheetNews.has(a.id))).join('');
+      const onTop = a => sheetNews.has(a.id) || a.kind === 'work';
+      const earlier = list.filter(a => !onTop(a));
+      drawRows(document.getElementById('edit-work'), rows(list.filter(onTop))
+        + (earlier.length ? `<details><summary>Earlier (${earlier.length})</summary>${rows(earlier)}</details>` : ''));
+    };
+    document.getElementById('edit-work-field').hidden = list.length === 0;
+    draw();
+    await loadDetails(list);
+    if (SB_URL && taskId && editingId === taskId) draw();
   }
 
   /** He opened the card and saw it all, or only tapped the link to one piece of work. */
@@ -2754,36 +2778,56 @@
   }
 
   /** What agents did on one card: everything new, then the latest, four in all unless more is new. */
-  function cardActions(actions, taskId) {
+  function cardActions(actions, taskId, onTop = new Set()) {
     const here = actions.filter(a => a.task_id === taskId).sort((x, y) => y.created_at.localeCompare(x.created_at));
-    const news = here.filter(isNewOnCard);
-    return [...news, ...here.filter(a => !isNewOnCard(a)).slice(0, Math.max(0, 4 - news.length))];
+    const first = a => isNewOnCard(a) || onTop.has(a.id);
+    const news = here.filter(first);
+    return [...news, ...here.filter(a => !first(a)).slice(0, Math.max(0, 4 - news.length))];
   }
 
   /** The change itself, as he'd want to read it: only the new part of a text. */
   function whatChanged(changes, previous) {
     const out = [];
-    const words = { title: 'Title', due_date: 'Date', priority: 'Priority', status: 'Status' };
-    const show = { due_date: v => v ? friendlyDate(v) : 'none', priority: v => PRIORITY_LABELS[v] };
+    const words = { title: 'Title', due_date: 'Date', priority: 'Priority', status: 'Status', task_type: 'Type' };
+    const show = { due_date: friendlyDate, priority: v => PRIORITY_LABELS[v] };
+    const texts = {
+      description: { added: 'Added', fresh: 'New text', gone: 'Removed' },
+      notes: { added: 'Added to the notes', fresh: 'New notes', gone: 'Removed from the notes' },
+    };
     for (const [key, after] of Object.entries(changes ?? {})) {
       const before = previous?.[key];
-      if (key === 'description') {
+      const label = texts[key];
+      if (label) {
         const [was, now] = [before ?? '', after ?? ''];
         const missingFrom = (a, b) => a.split('\n').filter(l => l.trim() && !b.split('\n').includes(l)).join('\n');
-        if (before === undefined) { if (now.trim()) out.push({ label: 'New text', text: now.trim() }); }
-        else if (now.startsWith(was) && now.slice(was.length).trim()) out.push({ label: 'Added', text: now.slice(was.length).trim() });
+        if (before === undefined) { if (now.trim()) out.push({ label: label.fresh, text: now.trim() }); }
+        else if (now.startsWith(was) && now.slice(was.length).trim()) out.push({ label: label.added, text: now.slice(was.length).trim() });
         else {
-          if (missingFrom(now, was)) out.push({ label: 'New text', text: missingFrom(now, was) });
-          if (missingFrom(was, now)) out.push({ label: 'Removed', text: missingFrom(was, now) });
+          if (missingFrom(now, was)) out.push({ label: label.fresh, text: missingFrom(now, was) });
+          if (missingFrom(was, now)) out.push({ label: label.gone, text: missingFrom(was, now) });
         }
       } else if (words[key]) {
-        const say = v => show[key] ? show[key](v) : v;
+        const say = v => (v == null ? null : show[key] ? show[key](v) : v) ?? 'none';
         out.push({ label: words[key], text: before === undefined ? say(after) : `${say(before)} → ${say(after)}` });
       }
     }
     return out;
   }
   // --- end card mark helpers ---
+
+  const saysName = (a, name) => a.title.toLowerCase().includes(name.toLowerCase());
+
+  /** The task, its day and its P level. Without them he can't judge the change. */
+  function rowHead(a, task) {
+    const named = !task?.title || saysName(a, task.title);
+    const closed = { done: 'done', dropped: 'dropped' }[task?.status];
+    const facts = !task ? [] : [
+      closed,
+      task.due_date ? `${closed ? 'was due' : 'due'} ${friendlyDate(task.due_date)}` : 'no date',
+      PRIORITY_LABELS[task.priority],
+    ];
+    return { heading: named ? a.title : task.title, doing: named ? '' : a.title, facts: facts.filter(Boolean).join(' · ') };
+  }
 
   function timeAgo(iso, now) {
     const min = Math.floor((now - new Date(iso)) / 60000);
@@ -2803,22 +2847,20 @@
   let askReasonFor = null;    // the row that just got a no
   let sheetNews = new Set();  // the same for the open card
   let sheetNewsFor = null;
-  let sheetDetails = {};      // action id → the texts before and after, for the open card
+  let details = {};           // action id → the fields before and after
+  let answering = new Set();  // rows whose answer is on its way, no double taps
 
-  async function loadInbox() {
-    if (!SB_URL || !SB_KEY) { actions = DEMO_ACTIONS; }
-    else {
-      try {
-        const res = await sbFetch(
-          `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,tasks(title)&order=created_at.desc&limit=150`,
-          { headers: sbHeaders() }
-        );
-        if (!res.ok) throw new Error(`Inbox failed: ${res.status}`);
-        actions = await res.json();
-      } catch (err) { console.error(err); return; } // keep what we had
-    }
-    sortOutCards();
-    renderBell();
+  /** The rows, or null when they didn't come. loadTasks puts them in place together with the tasks. */
+  async function fetchInbox() {
+    if (!SB_URL || !SB_KEY) return DEMO_ACTIONS;
+    try {
+      const res = await sbFetch(
+        `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,action,tasks(title,due_date,priority,status)&order=created_at.desc&limit=150`,
+        { headers: sbHeaders() }
+      );
+      if (!res.ok) throw new Error(`Inbox failed: ${res.status}`);
+      return await res.json();
+    } catch (err) { console.error(err); return null; }
   }
 
   function sortOutCards() {
@@ -2848,23 +2890,33 @@
 
   const STATUS_WORDS = { undone: 'You undid this', rejected: 'You said no', accepted: 'You said yes', working: 'Working on it', ready: 'Ready' };
 
-  function actionHtml(a, isNew, changed = []) {
+  function actionHtml(a, isNew) {
     const over = a.status === 'undone' || a.status === 'rejected';
-    const state = STATUS_WORDS[a.status];
-    const task = a.tasks?.title && a.task_id !== editingId && !a.title.includes(a.tasks.title) ? a.tasks.title : '';
-    const buttons = a.status === 'pending'
-      ? `<button class="header-btn primary" data-decide="accept">Accept</button><button class="header-btn" data-decide="reject">Reject</button>`
-      : (a.kind !== 'work' && !over) ? `<button class="header-btn" data-decide="undo">Undo</button>` : '';
+    const inSheet = !!a.task_id && a.task_id === editingId; // the card itself is right below
+    const onBoard = tasks.find(t => t.id === a.task_id);
+    const asked = (details[a.id] ?? a).changes;
+    const newTask = a.action === 'add' && asked ? { due_date: asked.due_date, priority: asked.priority } : undefined;
+    const { heading, doing, facts } = inSheet ? { heading: a.title } : rowHead(a, onBoard ?? a.tasks ?? newTask);
+    const toCard = onBoard && !inSheet ? ' data-open-card' : '';
+    const busy = answering.has(a.id) ? ' disabled' : '';
+    const answers = a.status === 'pending' ? [['accept', 'Accept', ' primary'], ['reject', 'Reject', '']]
+      : (a.kind !== 'work' && !over) ? [['undo', 'Undo', '']] : [];
+    const buttons = answers.map(([d, label, look]) => `<button class="header-btn${look}" data-decide="${d}"${busy}>${label}</button>`).join('')
+      + (toCard ? `<button class="header-btn"${toCard}>Open card</button>` : '');
     const reason = askReasonFor === a.id
       ? `<form class="act-reason"><input type="text" maxlength="1000" placeholder="Why? Your agents learn from it" aria-label="Why" /><button class="header-btn">Save</button></form>`
       : a.feedback ? `<div class="act-why">You: ${escHtml(a.feedback)}</div>` : '';
     return `
       <article class="act${isNew ? ' is-new' : ''}${over ? ' is-over' : ''}" data-id="${a.id}">
-        <div class="act-title">${escHtml(a.title)}</div>
+        <div class="act-head"${toCard}>
+          <div class="act-title${doing ? '' : ' act-what'}">${escHtml(heading)}</div>
+          ${facts ? `<div class="act-facts">${escHtml(facts)}</div>` : ''}
+        </div>
+        ${doing ? `<div class="act-doing act-what">${escHtml(doing)}</div>` : ''}
         ${a.why ? `<div class="act-why">${escHtml(a.why)}</div>` : ''}
-        ${changed.map(c => `<div class="act-changed"><b>${c.label}</b>${withLinks(c.text)}</div>`).join('')}
+        ${changesOn(a).map(c => `<div class="act-changed"><b>${c.label}</b><span class="act-text">${withLinks(c.text)}</span></div>`).join('')}
         ${linksHtml(webLinks(a.links))}
-        <div class="act-meta">${[state, task, a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
+        <div class="act-meta">${[STATUS_WORDS[a.status], a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
         ${reason}
         ${buttons ? `<div class="act-buttons">${buttons}</div>` : ''}
       </article>`;
@@ -2873,9 +2925,9 @@
   function renderInbox() {
     const { ask, work, done } = sortInbox(actions);
     const section = (title, list) => list.length ? `<h3>${title}</h3>${list.map(a => actionHtml(a, newInInbox.has(a.id))).join('')}` : '';
-    document.getElementById('inbox-list').innerHTML =
+    drawRows(document.getElementById('inbox-list'),
       section('Waiting for your answer', ask) + section('Work on your tasks', work) + section('Done for you', done)
-      || '<div class="inbox-empty">Nothing yet. What your agents do on this board shows up here, and you can undo it.</div>';
+      || '<div class="inbox-empty">Nothing yet. What your agents do on this board shows up here, and you can undo it.</div>');
   }
 
   async function openInbox() {
@@ -2884,6 +2936,7 @@
     renderInbox();
     document.getElementById('inbox').classList.add('open');
     document.getElementById('inbox-close').focus();
+    loadDetails(actions).then(redrawInbox); // the rows are there already, the texts follow
     if (newInInbox.size === 0) return;
     const seenAt = new Date().toISOString();
     for (const a of actions) if (newInInbox.has(a.id)) a.seen_at = seenAt;
@@ -2892,6 +2945,18 @@
     sbFetch(`${SB_URL}/rest/v1/agent_actions?id=in.(${[...newInInbox].join(',')})`, {
       method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ seen_at: seenAt }),
     }).catch(() => {}); // worst case the badge comes back
+  }
+
+  function redrawInbox() {
+    if (document.getElementById('inbox').classList.contains('open')) renderInbox();
+  }
+
+  /** From a notification to its card: that change on top, and the board scrolled to it behind. */
+  function openCard(id) {
+    const a = actions.find(a => a.id === id);
+    closeInbox();
+    openEditModal(a.task_id, a.id);
+    document.querySelector(`.task-card[data-id="${a.task_id}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
   }
 
   function closeInbox() {
@@ -2905,10 +2970,10 @@
 
   const FIELD_WORDS = { due_date: 'date', priority: 'priority', title: 'title', description: 'description', notes: 'note', status: 'status', task_type: 'type' };
 
-  /** Agents' rows show in the inbox and in a card's sheet. Redraw the one he is in. */
-  function renderActions(list) {
-    if (list.id === 'edit-work') showSheetActions(editingId);
-    else renderInbox();
+  /** Agents' rows show in the inbox and in a card's sheet. He can have moved on to the other one. */
+  function renderActions() {
+    if (editingId) showSheetActions(editingId);
+    redrawInbox();
   }
 
   /** His answer changed the task, so the open sheet follows. Or Save would put the old text back. */
@@ -2921,12 +2986,14 @@
     return refreshSheet();
   }
 
-  async function answer(id, decision, list) {
+  async function answer(id, decision) {
     let failed = false;
+    answering.add(id);
     try {
       const { row, kept_his_change: kept = [] } = await decide(id, decision);
       askReasonFor = decision === 'accept' ? null : id;
       actions = actions.map(a => a.id === id ? { ...a, ...row } : a);
+      details[id] = row;
       sortOutCards();
       renderBell();
       const typing = decision !== 'reject' && editingId && row.task_id === editingId
@@ -2941,9 +3008,10 @@
       failed = true;
       await loadTasks(); // the row may have been answered elsewhere
     }
-    renderActions(list);
-    list.querySelector('.act-reason input')?.focus();
-    if (!failed && decision !== 'reject') loadTasks(); // the card changed, a rejected one didn't
+    answering.delete(id);
+    renderActions();
+    document.querySelector('#inbox.open .act-reason input, #edit-modal.open .act-reason input')?.focus();
+    if (!failed && decision !== 'reject') loadTasks().then(() => loadDetails(actions)).then(redrawInbox); // the card changed, a rejected one didn't
   }
 
   document.getElementById('bell-btn').addEventListener('click', openInbox);
@@ -2954,11 +3022,13 @@
   });
   for (const list of ['inbox-list', 'edit-work'].map(id => document.getElementById(id))) {
     list.addEventListener('click', e => {
+      if (e.target.closest('[data-open-card]')) { openCard(e.target.closest('.act').dataset.id); return; }
+      if (!e.target.closest('a')) e.target.closest('.act-text')?.classList.toggle('is-full'); // long texts are cut in the inbox
       const btn = e.target.closest('[data-decide]');
       if (!btn) return;
       const row = btn.closest('.act');
       row.querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
-      answer(row.dataset.id, btn.dataset.decide, list);
+      answer(row.dataset.id, btn.dataset.decide);
     });
     list.addEventListener('submit', async e => {
       e.preventDefault();
@@ -2971,7 +3041,7 @@
         } catch (err) { console.error(err); toast('Could not save that. Try again.'); return; }
       }
       askReasonFor = null;
-      renderActions(list);
+      renderActions();
     });
   }
 
@@ -2987,9 +3057,12 @@
     try {
       await commitAllPriorities(); // or the reload would undo taps still settling
       const savesBefore = saves;
-      const [access, loaded] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), loadAttachmentCounts(), loadInbox()]);
+      const [access, loaded, rows] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), fetchInbox(), loadAttachmentCounts()]);
       // What came back may be older than what he did while it was on its way.
       if (byItself && (isBusy() || saves !== savesBefore)) return;
+      if (rows) actions = rows; // or keep what we had
+      sortOutCards();
+      renderBell();
       const gate = gateFor(access, !!readSession());
       const shut = showGate(gate);
       loadedAt = Date.now();

@@ -19,7 +19,7 @@ const fn = (name) => {
 async function close({ saves, status = "done", undoAfter = false }) {
   const log = { toasts: [], saved: [], reloads: 0, noteOpen: false, undo: null };
   const run = new Function("log", "saves", `
-    let tasks = [{ id: "a", title: "A" }, { id: "b", title: "B" }];
+    let tasks = [{ id: "a", title: "A" }, { id: "b", title: "B" }], actions = [];
     const document = { getElementById: () => ({ value: "" }) };
     const buildBoard = () => {}, emitEvent = () => {}, truncate = (t) => t, console = { error() {} };
     const toast = (text, undo) => { log.toasts.push(text); if (undo) log.undo = undo; };
