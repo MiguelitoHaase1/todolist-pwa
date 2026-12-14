@@ -19,7 +19,7 @@ writeFileSync("dist/index.html", injected);
 
 // Copy manifest and static assets
 writeFileSync("dist/manifest.json", readFileSync("manifest.json", "utf-8"));
-for (const f of ["favicon-ttb.svg", "icon-ttb-192.png", "icon-ttb-512.png", "apple-touch-icon.png"]) {
+for (const f of ["piece-o.svg", "piece-o-192.png", "piece-o-512.png", "piece-o-180.png"]) {
   if (existsSync(f)) { copyFileSync(f, `dist/${f}`); }
 }
 
