@@ -72,6 +72,9 @@ describe("sending it", () => {
     assert.match(fn("function openEditModal("), /askDrafts\[taskId\]/);
     assert.match(send(), /delete askDrafts\[/);
   });
+  it("the answer reaches a card that is still open", () => {
+    assert.match(fn("async function loadTasks("), /if \(editingId\) \{ showSheetAsks\(\); showSheetActions\(editingId\); \}/);
+  });
   it("a new card has no box, it isn't on the board yet", () => {
     assert.match(fn("function setSheetMode("), /edit-ask-field/);
   });

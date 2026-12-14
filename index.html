@@ -2295,7 +2295,7 @@
     if (!editingId) return '';
     const task = tasks.find(t => t.id === editingId);
     if (!task) { // done, dropped or taken off the board
-      if (Object.keys(sheetEdits(sheetOpened, readSheet())).length) return 'This task just left the board. Save still keeps what you wrote.';
+      if (Object.keys(sheetEdits(sheetOpened, readSheet())).length || askDrafts[editingId]?.trim()) return 'This task just left the board. Save still keeps what you wrote.';
       closeSheet();
       return 'This task just left the board.';
     }
@@ -3275,7 +3275,7 @@
       buildBoard();
       const typing = refreshSheet();
       if (typing) toast(typing);
-      if (editingId) showSheetAsks();
+      if (editingId) { showSheetAsks(); showSheetActions(editingId); }
       watchAsks();
       if (!SB_URL) toast('Demo mode');
     } catch (err) {
