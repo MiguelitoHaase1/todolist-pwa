@@ -69,6 +69,6 @@ describe("board wiring", () => {
   });
   it("styles both states", () => {
     assert.match(html, /\.task-card\.is-snoozed\s*\{[^}]*opacity/);
-    assert.match(html, /\.task-card\.is-next\s*\{[^}]*var\(--coral\)/);
+    assert.match(html, /\.task-card\.is-next\s*\{[^}]*var\(--marker\)/);
   });
 });
