@@ -29,7 +29,7 @@ describe("top bar", () => {
 
   it("the bar clears the phone's notch", () => {
     assert.match(rule("#top-bar"), /safe-area-inset-top/);
-    assert.match(rule("#top-bar"), /flex: none/);
+    assert.match(rule("#top-bar"), /height: var\(--bar-height\)/);
   });
 
   it("refresh is in the bar, last, so it sits top right", () => {
