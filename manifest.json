@@ -1,11 +1,11 @@
 {
-  "name": "The Clearing — Tasks",
+  "name": "Tasks · Time To Build",
   "short_name": "Tasks",
-  "description": "4-day Kanban view of your task landscape",
+  "description": "Your tasks by day, and what your agents did",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#FAF9F6",
-  "theme_color": "#FAF9F6",
+  "background_color": "#EBF1E4",
+  "theme_color": "#EBF1E4",
   "icons": [
     {
       "src": "icon-192.png",

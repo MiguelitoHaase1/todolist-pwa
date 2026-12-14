@@ -40,10 +40,10 @@ describe("done note wiring", () => {
     }
   });
   it("the ✓ handler opens the note without waiting on it, before saving the tick", () => {
-    const start = html.indexOf("document.querySelectorAll('.done-btn')");
+    const start = html.indexOf("async function closeTask(");
     const block = html.slice(start, html.indexOf("// Drop (", start));
-    const open = block.indexOf("openDoneNote(snapshot, undoDone)");
-    const save = block.indexOf("await patchTask(id, { status: 'done' })");
+    const open = block.indexOf("openDoneNote(snapshot, undo)");
+    const save = block.indexOf("patchTask(id, { status }))");
     assert.ok(open !== -1, "✓ does not open the note");
     assert.ok(!/await\s+openDoneNote/.test(block), "the note must never be awaited");
     assert.ok(open < save, "the note should open at once, not after the save round-trip");
