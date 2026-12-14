@@ -41,6 +41,7 @@
       --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
       --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
       --col-width: min(300px, 85vw);
+      --bar-height: calc(61px + env(safe-area-inset-top));
     }
 
     body {
@@ -51,6 +52,7 @@
       line-height: 1.5;
       height: 100vh;
       height: 100dvh;
+      padding-top: var(--bar-height);
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -62,9 +64,11 @@
     }
 
     /* The bar sits outside the board, the only part that scrolls. So it can't
-       slide off in either direction (b2492250). */
+       slide off in either direction (b2492250). It is fixed and solid because
+       iOS 26 blurs the top of a home-screen app over anything else (6051b983). */
     #top-bar {
-      flex: none;
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      height: var(--bar-height);
       background: var(--bg);
       border-bottom: 1px solid var(--border);
       padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(20px + env(safe-area-inset-left));
@@ -170,6 +174,13 @@
     }
     .work-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .work-chip.is-ready { border-color: var(--success); }
+
+    /* An agent was here and he hasn't opened the card. Same yellow as the bell. */
+    .agent-mark { position: absolute; top: -6px; left: -6px; width: 14px; height: 14px; background: var(--marker); border: 1px solid var(--text); }
+    .act-changed { margin-top: 8px; padding: 6px 10px; border-left: 2px solid var(--success); background: var(--bg); font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
+    .act-changed a { color: inherit; text-underline-offset: 3px; }
+    #edit-work summary { color: var(--text-secondary); font: 400 12px/32px var(--mono); cursor: pointer; }
+    .act-changed b { font: 400 12px/1.6 var(--mono); color: var(--text-secondary); display: block; }
 
     #board {
       display: flex;
@@ -480,7 +491,7 @@
       z-index: 300;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
     }
     .modal-overlay.open { display: flex; }
 
@@ -488,6 +499,9 @@
       background: var(--surface);
       width: 100%;
       max-width: 560px;
+      max-height: 100%;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 28px 24px 32px;
     }
 
@@ -712,6 +726,28 @@
     ::-webkit-scrollbar-thumb { background: var(--border-medium); }
 
     /* ── Mobile touch ───────────────────────── */
+    /* On a phone a swipe goes to the next day and stops there. Each day scrolls
+       by itself, or a long Today would leave Tomorrow scrolled out of view. */
+    @media (max-width: 700px) {
+      #board {
+        align-items: stretch;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding-top: 0;
+        padding-bottom: 0;
+        scroll-snap-type: x mandatory;
+        scroll-padding-left: 20px;
+        overscroll-behavior-x: contain;
+      }
+      #board.card-in-hand { scroll-snap-type: none; }
+      .column {
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+        padding: 20px 0 calc(20px + env(safe-area-inset-bottom));
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+      }
+    }
     @media (hover: none) {
       .drop-x { opacity: 0.6; }
     }
@@ -802,6 +838,10 @@
 <div class="modal-overlay" id="edit-modal">
   <div class="modal">
     <h2>Edit Task</h2>
+    <div class="field" id="edit-work-field" hidden>
+      <label>From your agents</label>
+      <div id="edit-work"></div>
+    </div>
     <div class="field">
       <label>Title</label>
       <input type="text" id="edit-title" />
@@ -809,10 +849,6 @@
     <div class="field">
       <label>Description <button type="button" class="btn-preview" id="edit-description-preview" title="Preview as markdown">Preview</button><button type="button" class="btn-expand" id="edit-description-expand" title="Open fullscreen editor">&#9974; Expand</button></label>
       <textarea id="edit-description" data-autogrow placeholder="Add notes or details..."></textarea>
-    </div>
-    <div class="field" id="edit-work-field" hidden>
-      <label>From your agents</label>
-      <div id="edit-work"></div>
     </div>
     <div class="field" id="edit-files-field" hidden>
       <label>Files <button type="button" class="btn-expand" id="edit-files-attach" title="Attach images, PDFs or markdown">&#128206; Attach</button></label>
@@ -1342,8 +1378,9 @@
 
   const minutesAgo = n => new Date(Date.now() - n * 60000).toISOString();
   const DEMO_ACTIONS = [
+    { id: 'a0', kind: 'did', action: 'edit', status: 'applied', agent: 'Claude', title: 'Added to the description', why: null, changes: { description: 'Use the new template.\n\nNote: last year\'s numbers are here: https://example.com/numbers' }, previous: { description: 'Use the new template.' }, links: [], created_at: minutesAgo(8), seen_at: null, task_id: 'demo-5', tasks: { title: 'Call with advisor' } },
     { id: 'a1', kind: 'suggest', action: 'add', status: 'pending', agent: 'Claude', title: 'New task: send the deck to Anna on Thursday', why: 'You told her you would, in the call this morning.', links: [], created_at: minutesAgo(12), seen_at: null, task_id: null },
-    { id: 'a2', kind: 'work', action: 'work', status: 'ready', agent: 'Claude', title: 'Draft of the investor update', why: null, links: [{ label: 'Open the draft', url: 'https://example.com/draft' }], created_at: minutesAgo(50), seen_at: null, task_id: 'demo-6', tasks: { title: 'Draft investor update' } },
+    { id: 'a2', kind: 'work', action: 'work', status: 'ready', agent: 'Claude', title: 'Draft of the investor update', why: null, links: [{ label: 'Open the draft', url: 'https://example.com/draft' }], created_at: minutesAgo(50), seen_at: null, task_id: 'demo-6', card_seen_at: null, tasks: { title: 'Draft investor update' } },
     { id: 'a3', kind: 'work', action: 'work', status: 'working', agent: 'Claude', title: 'Comparing three options', why: null, links: [], created_at: minutesAgo(3), seen_at: null, task_id: 'demo-1', tasks: { title: 'Review Q2 roadmap' } },
     { id: 'a4', kind: 'did', action: 'move', status: 'applied', agent: 'Claude', title: 'Moved "Call with advisor" to tomorrow', why: 'Today is full and the advisor is travelling.', links: [], created_at: minutesAgo(200), seen_at: null, task_id: 'demo-5' },
     { id: 'a5', kind: 'did', action: 'done', status: 'undone', agent: 'Claude', title: 'Ticked off "Submit expense report"', why: 'The receipt mail was sent.', feedback: 'One receipt is still missing', links: [], created_at: minutesAgo(1600), seen_at: minutesAgo(1500), task_id: 'demo-00' },
@@ -1502,6 +1539,7 @@
     if (touchDrag) { boardStale = true; return; }
     const board = document.getElementById('board');
     const { scrollLeft, scrollTop } = board; // emptying the board would reset them
+    const dayScroll = Object.fromEntries([...board.children].map(c => [c.dataset.day, c.scrollTop]));
     board.innerHTML = '';
 
     const colDefs = buildColumnDefs();
@@ -1514,6 +1552,7 @@
 
       const col = document.createElement('div');
       col.className = 'column';
+      col.dataset.day = def.id;
       col.innerHTML = `
         <div class="col-header">
           <div>
@@ -1562,6 +1601,7 @@
 
     attachListeners();
     board.scrollTo(scrollLeft, scrollTop);
+    for (const col of board.children) col.scrollTop = dayScroll[col.dataset.day] ?? 0;
   }
 
   function taskCard(task) {
@@ -1569,6 +1609,7 @@
     const hasDesc = task.description ? '<span class="desc-indicator" title="Has description">✎</span>' : '';
     return `
       <div class="task-card${cardStateClass(task, new Date())}" draggable="${!TOUCH_ONLY}" data-id="${task.id}">
+        ${cardMarks.has(task.id) ? '<span class="agent-mark" role="img" aria-label="New from an agent" title="New from an agent"></span>' : ''}
         <button class="action-btn drop-x" title="Drop" data-id="${task.id}">✕</button>
         <div class="task-title">${escHtml(task.title)} ${hasDesc}${clipBadge(attachmentCounts[task.id])}</div>
         ${workChip(cardWork[task.id])}
@@ -1813,6 +1854,7 @@
     ghost.style.width = `${rect.width}px`;
     document.body.appendChild(ghost);
     card.classList.add('dragging');
+    document.getElementById('board').classList.add('card-in-hand');
     touchDrag = { id: card.dataset.id, card, ghost, offsetX: x - rect.left, offsetY: y - rect.top, startX: x, startY: y, x, y, zone: null, frame: 0, travelled: false };
     navigator.vibrate?.(10);
     trackTouch(x, y);
@@ -1852,6 +1894,7 @@
     const dy = y < top + edge + 60 ? -12 : y > top + height - edge ? 12 : 0;
     if (dx || dy) {
       document.getElementById('board').scrollBy(dx, dy);
+      document.elementFromPoint(x, y)?.closest('.column')?.scrollBy(0, dy); // on a phone the day scrolls, not the board
       trackTouch(x, y);
     }
     touchDrag.frame = requestAnimationFrame(autoScrollTouch);
@@ -1863,6 +1906,7 @@
     cancelAnimationFrame(frame);
     ghost.remove();
     card.classList.remove('dragging');
+    document.getElementById('board').classList.remove('card-in-hand');
     zone?.classList.remove('drag-over');
     clearDropMarker();
     suppressClick = true;
@@ -1915,6 +1959,9 @@
 
     // Touch: HTML5 drag never fires for a finger, so a long press lifts the card
     document.querySelectorAll('.task-card').forEach(attachTouchDrag);
+    document.querySelectorAll('a.work-chip').forEach(a => {
+      a.addEventListener('click', () => markCardSeen(a.closest('.task-card').dataset.id));
+    });
 
     // P pill — tap cycles P0 → P4. The card stays put while you tap; it
     // re-slots at its new P level once you stop.
@@ -2167,15 +2214,53 @@
     document.getElementById('edit-priority').value = task.priority ?? 3;
     document.getElementById('edit-date').value = task.due_date || '';
     setSheetMode('edit');
-    showSheetWork(cardWork[taskId]);
+    sheetNewsFor = null;
+    showSheetActions(taskId);
+    markCardSeen(taskId);
     document.getElementById('edit-modal').classList.add('open');
     showSheetFiles(taskId);
   }
 
-  function showSheetWork(work) {
-    document.getElementById('edit-work-field').hidden = !work;
-    document.getElementById('edit-work').innerHTML = work
-      ? `<div>${escHtml(work.title)}${work.ready ? '' : ' (working on it)'}</div>${linksHtml(work.links)}` : '';
+  /** The top of the sheet: what agents did on this card, the new things marked. */
+  async function showSheetActions(taskId) {
+    const list = taskId ? cardActions(actions, taskId) : [];
+    const fresh = new Set(list.filter(isNewOnCard).map(a => a.id));
+    sheetNews = taskId === sheetNewsFor ? new Set([...sheetNews, ...fresh]) : fresh; // stay marked while the sheet is open
+    sheetNewsFor = taskId;
+    const draw = (details = {}) => {
+      const rows = which => which.map(a =>
+        actionHtml(a, sheetNews.has(a.id), whatChanged(details[a.id]?.changes, details[a.id]?.previous))).join('');
+      const onTop = a => sheetNews.has(a.id) || a.kind === 'work';
+      const earlier = list.filter(a => !onTop(a));
+      document.getElementById('edit-work').innerHTML = rows(list.filter(onTop))
+        + (earlier.length ? `<details><summary>Earlier (${earlier.length})</summary>${rows(earlier)}</details>` : '');
+    };
+    document.getElementById('edit-work-field').hidden = list.length === 0;
+    draw(Object.fromEntries(list.map(a => [a.id, a])));
+    const ids = list.filter(a => a.kind !== 'work').map(a => a.id);
+    if (!SB_URL || ids.length === 0) return;
+    try {
+      // The old and new texts can be long, so they only come along when a card is opened.
+      const res = await sbFetch(`${SB_URL}/rest/v1/agent_actions?select=id,changes,previous&id=in.(${ids.join(',')})`, { headers: sbHeaders() });
+      if (!res.ok) throw new Error(`Details failed: ${res.status}`);
+      const details = Object.fromEntries((await res.json()).map(d => [d.id, d]));
+      if (editingId === taskId && !document.querySelector('#edit-work .act-reason')) draw(details);
+    } catch (err) { console.error(err); } // the titles are there already
+  }
+
+  /** He opened the card, or the work on it. */
+  function markCardSeen(taskId) {
+    const seen = actions.filter(a => a.task_id === taskId && isNewOnCard(a));
+    if (seen.length === 0) return;
+    const now = new Date().toISOString();
+    for (const a of seen) { a.card_seen_at = now; a.seen_at ??= now; }
+    sortOutCards();
+    renderBell();
+    document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
+    if (!SB_URL) return;
+    sbFetch(`${SB_URL}/rest/v1/agent_actions?id=in.(${seen.map(a => a.id).join(',')})`, {
+      method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ card_seen_at: now, seen_at: now }),
+    }).catch(() => {}); // worst case the mark comes back
   }
 
   // ── Files field in the sheet ────────────────────────────────────────────
@@ -2315,7 +2400,7 @@
     document.getElementById('edit-priority').value = form.querySelector('.add-priority').value;
     document.getElementById('edit-date').value = date;
     setSheetMode('create');
-    showSheetWork(null);
+    showSheetActions(null);
     document.getElementById('edit-modal').classList.add('open');
     showSheetFiles(null);
     document.getElementById('edit-description').focus();
@@ -2602,6 +2687,41 @@
     return cards;
   }
 
+  // --- card mark helpers ---
+  /** News on the card itself. Looking in the inbox clears the bell, not this. */
+  function isNewOnCard(a) {
+    return !a.card_seen_at && ['applied', 'ready', 'pending'].includes(a.status);
+  }
+
+  /** What agents did on one card: everything new, then the latest, four in all unless more is new. */
+  function cardActions(actions, taskId) {
+    const here = actions.filter(a => a.task_id === taskId).sort((x, y) => y.created_at.localeCompare(x.created_at));
+    const news = here.filter(isNewOnCard);
+    return [...news, ...here.filter(a => !isNewOnCard(a)).slice(0, Math.max(0, 4 - news.length))];
+  }
+
+  /** The change itself, as he'd want to read it: only the new part of a text. */
+  function whatChanged(changes, previous) {
+    const out = [];
+    const words = { title: 'Title', due_date: 'Date', priority: 'Priority', status: 'Status' };
+    const show = { due_date: v => v ? friendlyDate(v) : 'none', priority: v => PRIORITY_LABELS[v] };
+    for (const [key, after] of Object.entries(changes ?? {})) {
+      const before = previous?.[key];
+      if (key === 'description') {
+        const [was, now] = [before ?? '', after ?? ''];
+        const missingFrom = (a, b) => a.split('\n').filter(l => l.trim() && !b.split('\n').includes(l)).join('\n');
+        if (now.startsWith(was) && now.slice(was.length).trim()) out.push({ label: 'Added', text: now.slice(was.length).trim() });
+        else if (missingFrom(now, was)) out.push({ label: 'New text', text: missingFrom(now, was) });
+        else if (missingFrom(was, now)) out.push({ label: 'Took away', text: missingFrom(was, now) });
+      } else if (words[key]) {
+        const say = v => show[key] ? show[key](v) : v;
+        out.push({ label: words[key], text: before === undefined ? say(after) : `${say(before)} → ${say(after)}` });
+      }
+    }
+    return out;
+  }
+  // --- end card mark helpers ---
+
   function timeAgo(iso, now) {
     const min = Math.floor((now - new Date(iso)) / 60000);
     if (min < 1) return 'just now';
@@ -2615,23 +2735,31 @@
 
   let actions = [];
   let cardWork = {};
+  let cardMarks = new Set(); // task ids with something new on them
   let newInInbox = new Set(); // unseen when he opened it, so they stay marked while he reads
   let askReasonFor = null;    // the row that just got a no
+  let sheetNews = new Set();  // the same for the open card
+  let sheetNewsFor = null;
 
   async function loadInbox() {
     if (!SB_URL || !SB_KEY) { actions = DEMO_ACTIONS; }
     else {
       try {
         const res = await sbFetch(
-          `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,tasks(title)&order=created_at.desc&limit=150`,
+          `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,tasks(title)&order=created_at.desc&limit=150`,
           { headers: sbHeaders() }
         );
         if (!res.ok) throw new Error(`Inbox failed: ${res.status}`);
         actions = await res.json();
       } catch (err) { console.error(err); return; } // keep what we had
     }
-    cardWork = workOnCards(actions);
+    sortOutCards();
     renderBell();
+  }
+
+  function sortOutCards() {
+    cardWork = workOnCards(actions);
+    cardMarks = new Set(actions.filter(isNewOnCard).map(a => a.task_id));
   }
 
   function renderBell() {
@@ -2643,6 +2771,12 @@
     badge.textContent = n > 99 ? '99+' : n;
   }
 
+  /** Plain text, with the web addresses in it made tappable. */
+  function withLinks(text) {
+    return String(text).split(/(https?:\/\/[^\s<>"')\]]+)/).map((part, i) => i % 2
+      ? `<a href="${escHtml(part)}" target="_blank" rel="noopener noreferrer">${escHtml(part)}</a>` : escHtml(part)).join('');
+  }
+
   function linksHtml(links) {
     return links.length === 0 ? '' : `<div class="act-links">${links.map(l =>
       `<a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escHtml(l.label)}</a>`).join('')}</div>`;
@@ -2650,10 +2784,10 @@
 
   const STATUS_WORDS = { undone: 'You undid this', rejected: 'You said no', accepted: 'You said yes', working: 'Working on it', ready: 'Ready' };
 
-  function actionHtml(a) {
+  function actionHtml(a, isNew, changed = []) {
     const over = a.status === 'undone' || a.status === 'rejected';
     const state = STATUS_WORDS[a.status];
-    const task = a.tasks?.title && !a.title.includes(a.tasks.title) ? a.tasks.title : '';
+    const task = a.tasks?.title && a.task_id !== editingId && !a.title.includes(a.tasks.title) ? a.tasks.title : '';
     const buttons = a.status === 'pending'
       ? `<button class="header-btn primary" data-decide="accept">Accept</button><button class="header-btn" data-decide="reject">Reject</button>`
       : (a.kind !== 'work' && !over) ? `<button class="header-btn" data-decide="undo">Undo</button>` : '';
@@ -2661,9 +2795,10 @@
       ? `<form class="act-reason"><input type="text" maxlength="1000" placeholder="Why? Your agents learn from it" aria-label="Why" /><button class="header-btn">Save</button></form>`
       : a.feedback ? `<div class="act-why">You: ${escHtml(a.feedback)}</div>` : '';
     return `
-      <article class="act${newInInbox.has(a.id) ? ' is-new' : ''}${over ? ' is-over' : ''}" data-id="${a.id}">
+      <article class="act${isNew ? ' is-new' : ''}${over ? ' is-over' : ''}" data-id="${a.id}">
         <div class="act-title">${escHtml(a.title)}</div>
         ${a.why ? `<div class="act-why">${escHtml(a.why)}</div>` : ''}
+        ${changed.map(c => `<div class="act-changed"><b>${c.label}</b>${withLinks(c.text)}</div>`).join('')}
         ${linksHtml(webLinks(a.links))}
         <div class="act-meta">${[state, task, a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
         ${reason}
@@ -2673,7 +2808,7 @@
 
   function renderInbox() {
     const { ask, work, done } = sortInbox(actions);
-    const section = (title, list) => list.length ? `<h3>${title}</h3>${list.map(actionHtml).join('')}` : '';
+    const section = (title, list) => list.length ? `<h3>${title}</h3>${list.map(a => actionHtml(a, newInInbox.has(a.id))).join('')}` : '';
     document.getElementById('inbox-list').innerHTML =
       section('Waiting for your answer', ask) + section('Work on your tasks', work) + section('Done for you', done)
       || '<div class="inbox-empty">Nothing yet. What your agents do on this board shows up here, and you can undo it.</div>';
@@ -2706,13 +2841,33 @@
 
   const FIELD_WORDS = { due_date: 'date', priority: 'priority', title: 'title', description: 'description', notes: 'note', status: 'status', task_type: 'type' };
 
-  async function answer(id, decision) {
+  /** Agents' rows show in the inbox and in a card's sheet. Redraw the one he is in. */
+  function renderActions(list) {
+    if (list.id === 'edit-work') showSheetActions(editingId);
+    else renderInbox();
+  }
+
+  /** His answer changed the task, so change the open sheet too. Or Save would put the old text back. */
+  function answerInSheet(row, values, kept) {
+    if (row.status === 'undone' && row.action === 'add') { document.getElementById('edit-modal').classList.remove('open'); editingId = null; return; }
+    const fields = { title: 'edit-title', description: 'edit-description', priority: 'edit-priority', due_date: 'edit-date' };
+    const task = tasks.find(t => t.id === editingId);
+    for (const [key, value] of Object.entries(values ?? {})) {
+      if (!fields[key] || kept.includes(key)) continue;
+      document.getElementById(fields[key]).value = value ?? '';
+      if (task) task[key] = value;
+    }
+  }
+
+  async function answer(id, decision, list) {
     let failed = false;
     try {
       const { row, kept_his_change: kept = [] } = await decide(id, decision);
       askReasonFor = decision === 'accept' ? null : id;
       actions = actions.map(a => a.id === id ? { ...a, ...row } : a);
+      sortOutCards();
       renderBell();
+      if (decision !== 'reject' && row.task_id === editingId) answerInSheet(row, decision === 'undo' ? row.previous : row.changes, kept);
       const said = { accept: 'Done', reject: 'Rejected', undo: 'Undone' }[decision];
       // He had changed the same thing himself since, and that stays.
       const note = kept.length ? ` You changed the ${kept.map(k => FIELD_WORDS[k] ?? k).join(' and ')} yourself, so that stays.` : '';
@@ -2723,8 +2878,8 @@
       failed = true;
       await loadTasks(); // the row may have been answered elsewhere
     }
-    renderInbox();
-    document.querySelector('.act-reason input')?.focus();
+    renderActions(list);
+    list.querySelector('.act-reason input')?.focus();
     if (!failed && decision !== 'reject') loadTasks(); // the card changed, a rejected one didn't
   }
 
@@ -2734,26 +2889,28 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.getElementById('inbox').classList.contains('open')) closeInbox();
   });
-  document.getElementById('inbox-list').addEventListener('click', e => {
-    const btn = e.target.closest('[data-decide]');
-    if (!btn) return;
-    const row = btn.closest('.act');
-    row.querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
-    answer(row.dataset.id, btn.dataset.decide);
-  });
-  document.getElementById('inbox-list').addEventListener('submit', async e => {
-    e.preventDefault();
-    const id = e.target.closest('.act').dataset.id;
-    const text = e.target.querySelector('input').value.trim();
-    if (text) {
-      try {
-        await decide(id, 'feedback', text);
-        actions.find(a => a.id === id).feedback = text;
-      } catch (err) { console.error(err); toast('Could not save that. Try again.'); return; }
-    }
-    askReasonFor = null;
-    renderInbox();
-  });
+  for (const list of ['inbox-list', 'edit-work'].map(id => document.getElementById(id))) {
+    list.addEventListener('click', e => {
+      const btn = e.target.closest('[data-decide]');
+      if (!btn) return;
+      const row = btn.closest('.act');
+      row.querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
+      answer(row.dataset.id, btn.dataset.decide, list);
+    });
+    list.addEventListener('submit', async e => {
+      e.preventDefault();
+      const id = e.target.closest('.act').dataset.id;
+      const text = e.target.querySelector('input').value.trim();
+      if (text) {
+        try {
+          await decide(id, 'feedback', text);
+          actions.find(a => a.id === id).feedback = text;
+        } catch (err) { console.error(err); toast('Could not save that. Try again.'); return; }
+      }
+      askReasonFor = null;
+      renderActions(list);
+    });
+  }
 
   // ── Load ────────────────────────────────────────────────────────────────
   let loadedAt = 0;
