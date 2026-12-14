@@ -187,6 +187,8 @@
     #edit-ask-note { color: var(--text-secondary); font-size: 14px; line-height: 1.35; }
     .ask-line { margin-top: 10px; padding: 6px 10px; border-left: 2px solid var(--border-medium); background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
     .ask-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+    .ask-words.is-full { display: block; white-space: pre-wrap; }
+    .ask-line button { min-height: 40px; margin: 4px 0 6px; }
     .ask-line .act-meta a { color: inherit; display: inline-block; padding: 8px 0; text-underline-offset: 3px; }
 
     /* An agent was here and he hasn't opened the card. Same yellow as the bell. */
@@ -2295,7 +2297,8 @@
     if (!editingId) return '';
     const task = tasks.find(t => t.id === editingId);
     if (!task) { // done, dropped or taken off the board
-      if (Object.keys(sheetEdits(sheetOpened, readSheet())).length || askDrafts[editingId]?.trim()) return 'This task just left the board. Save still keeps what you wrote.';
+      if (askDrafts[editingId]?.trim()) return 'This task just left the board. Send what you wrote to your PA now, Save doesn\'t keep that.';
+      if (Object.keys(sheetEdits(sheetOpened, readSheet())).length) return 'This task just left the board. Save still keeps what you wrote.';
       closeSheet();
       return 'This task just left the board.';
     }
@@ -2802,15 +2805,16 @@
     return Object.fromEntries(Object.entries(cards).filter(([, c]) => c));
   }
 
-  /** The same words for the same card keep their id, so trying again can't start the work twice. */
-  function tryId(last, taskId, words, newId) {
-    return last && last.taskId === taskId && last.words === words ? last : { taskId, words, id: newId() };
+  /** The same words on a card keep their id, so trying again can't start the work twice. */
+  function tryId(last, words, newId) {
+    return last?.words === words ? last : { words, id: newId() };
   }
   // --- end ask helpers ---
 
   let asks = [];        // the latest prompts, newest first
   const askDrafts = {}; // task id → what he wrote and hasn't sent
-  let lastTry = null;
+  const askTries = {};  // task id → the words and id of a prompt that didn't get through yet
+  const sending = new Set(); // cards whose prompt is on the line, no double taps
   let askTimer;
 
   async function fetchAsks() {
@@ -2826,45 +2830,56 @@
     const now = new Date();
     document.getElementById('edit-asks').innerHTML = asks.filter(a => a.task_id === editingId).slice(0, 3).map(a => `
       <div class="ask-line">
-        <div class="ask-words">${escHtml(a.words)}</div>
+        <div class="ask-words${a.error ? ' is-full' : ''}">${escHtml(a.words)}</div>
         <div class="act-meta">${escHtml(askState(a, actions, now).text)} · ${timeAgo(a.created_at, now)}${webLinks([{ url: a.link }]).map(l => ` · <a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">Open in #pa</a>`).join('')}</div>
+        ${a.error?.startsWith("didn't start") ? `<button type="button" class="header-btn" data-again="${escHtml(a.id)}">Use these words again</button>` : ''}
       </div>`).join('');
   }
 
   const ASK_NOTE = 'It reads this card and starts right away.';
   function readyToSend(note = ASK_NOTE) {
-    document.getElementById('edit-ask-send').disabled = !document.getElementById('edit-ask').value.trim();
+    document.getElementById('edit-ask-send').disabled = sending.has(editingId) || !document.getElementById('edit-ask').value.trim();
     document.getElementById('edit-ask-note').textContent = note;
   }
 
   async function sendAsk() {
     const id = editingId;
     const words = document.getElementById('edit-ask').value.trim();
-    if (!id || !words || document.getElementById('edit-ask-send').disabled) return;
-    document.getElementById('edit-ask-send').disabled = true;
-    lastTry = tryId(lastTry, id, words, () => crypto.randomUUID());
+    if (!id || !words || sending.has(id)) return;
+    const attempt = askTries[id] = tryId(askTries[id], words, () => crypto.randomUUID());
     let problem = 'Your changes to the card didn\'t save, so nothing was sent. Try again.';
+    sending.add(id);
+    readyToSend('Sending…');
     try {
       // The PA reads the card from the database, so what he just typed there goes first.
       const task = tasks.find(t => t.id === id) ?? sheetTask;
-      const edits = sheetEdits(sheetOpened, readSheet());
+      const form = readSheet();
+      const edits = sheetEdits(sheetOpened, form);
       if (Object.keys(edits).length) {
         await saveEdits(task, edits);
-        if (editingId === id) sheetOpened = sheetValues(task);
+        if (editingId === id) sheetOpened = { ...sheetOpened, ...form };
       }
       problem = null;
-      const ask = SB_URL ? await sbRpc('ask_pa', { p_id: lastTry.id, p_task_id: id, p_words: words })
-        : { id: lastTry.id, task_id: id, words, created_at: new Date().toISOString() };
+      const ask = SB_URL ? await sbRpc('ask_pa', { p_id: attempt.id, p_task_id: id, p_words: words })
+        : { id: attempt.id, task_id: id, words, created_at: new Date().toISOString() };
       asks = [ask, ...asks.filter(a => a.id !== ask.id)];
     } catch (err) {
       console.error(err);
+      sending.delete(id);
       if (editingId === id) readyToSend(problem ?? `Not sent: ${err.message}`);
       else toast(escHtml(`Your PA didn't get it: ${err.message}`));
       return;
     }
-    lastTry = null;
-    delete askDrafts[id];
-    if (editingId === id) closeSheet();
+    sending.delete(id);
+    delete askTries[id];
+    // He can have typed on while it was on the line. That stays, and so does the card.
+    const more = askDrafts[id]?.trim() !== words;
+    if (!more) delete askDrafts[id];
+    if (editingId === id) {
+      if (!more) document.getElementById('edit-ask').value = '';
+      if (more || Object.keys(sheetEdits(sheetOpened, readSheet())).length) { readyToSend(); showSheetAsks(); }
+      else closeSheet();
+    }
     sortOutCards();
     buildBoard();
     toast('<span class="toast-action">Sent to your PA.</span> The result lands on this card.');
@@ -2876,14 +2891,12 @@
     clearTimeout(askTimer);
     if (!SB_URL || !asks.some(a => askState(a, actions, new Date()).waiting)) return;
     askTimer = setTimeout(async () => {
-      // An open card takes a reload well, it keeps what he types. A drag or the inbox doesn't.
-      const inCard = editingId && !touchDrag && answering.size === 0;
-      if (document.visibilityState === 'visible' && (inCard || !isBusy())) {
+      if (document.visibilityState === 'visible' && !isBusy()) {
         const [rows, sent] = await Promise.all([fetchInbox(), fetchAsks()]);
         const looks = (list, says) => JSON.stringify(list.map(says));
         const news = (rows && looks(rows, a => [a.id, a.status, a.title]) !== looks(actions, a => [a.id, a.status, a.title]))
           || (sent && looks(sent, a => askState(a, rows ?? actions, new Date()).text) !== looks(asks, a => askState(a, actions, new Date(loadedAt)).text));
-        if (news) await loadTasks({ byItself: !inCard }); // only then, a redraw can get in the way of his scrolling
+        if (news) await loadTasks({ byItself: true }); // only then, a redraw can get in the way of his scrolling
       }
       watchAsks();
     }, 8000);
@@ -2897,6 +2910,14 @@
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAsk(); }
   });
   document.getElementById('edit-ask-send').addEventListener('click', sendAsk);
+  document.getElementById('edit-asks').addEventListener('click', e => {
+    const again = asks.find(a => a.id === e.target.closest('[data-again]')?.dataset.again);
+    if (!again) return;
+    const box = document.getElementById('edit-ask');
+    box.value = [box.value.trim(), again.words].filter(Boolean).join('\n\n'); // what he was writing stays
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.focus();
+  });
 
   // ── Inbox (84430bc4) ────────────────────────────────────────────────────
   // Agents act first and he undoes. Changes, undo and the rules about asking
@@ -3251,9 +3272,10 @@
   // ── Load ────────────────────────────────────────────────────────────────
   let loadedAt = 0;
 
-  /** He is writing, dragging or reading something a redraw would take away. */
+  /** He is writing, dragging or reading something a redraw would take away. An open card isn't: it keeps what he types. */
   function isBusy() {
-    return !!(document.querySelector('.modal-overlay.open, .add-task-form.open, #inbox.open') || touchDrag || draggedId);
+    return !!(touchDrag || draggedId || answering.size || document.querySelector('.add-task-form.open, #inbox.open')
+      || (!editingId && document.querySelector('.modal-overlay.open')));
   }
 
   async function loadTasks({ byItself = false } = {}) {

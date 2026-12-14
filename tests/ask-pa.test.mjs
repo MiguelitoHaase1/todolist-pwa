@@ -63,14 +63,20 @@ describe("sending it", () => {
   });
   it("uses the same id when the same words are tried again, so it can't start twice", () => {
     const { tryId } = block("ask helpers", "tryId");
-    const first = tryId(null, "t", "do it", () => "1");
-    assert.equal(tryId(first, "t", "do it", () => "2").id, "1");
-    assert.equal(tryId(first, "t", "do that", () => "2").id, "2");
-    assert.equal(tryId(first, "u", "do it", () => "2").id, "2");
+    const first = tryId(undefined, "do it", () => "1");
+    assert.equal(tryId(first, "do it", () => "2").id, "1");
+    assert.equal(tryId(first, "do that", () => "2").id, "2");
   });
   it("keeps what he wrote until it is sent", () => {
     assert.match(fn("function openEditModal("), /askDrafts\[taskId\]/);
     assert.match(send(), /delete askDrafts\[/);
+  });
+  it("two cards sending at once each keep their own id", () => {
+    assert.match(send(), /const attempt = askTries\[id\] = tryId\(askTries\[id\]/);
+    assert.match(send(), /p_id: attempt\.id/);
+  });
+  it("a prompt that never started can be used again", () => {
+    assert.match(fn("function showSheetAsks("), /didn't start[\s\S]*data-again/);
   });
   it("the answer reaches a card that is still open", () => {
     assert.match(fn("async function loadTasks("), /if \(editingId\) \{ showSheetAsks\(\); showSheetActions\(editingId\); \}/);
