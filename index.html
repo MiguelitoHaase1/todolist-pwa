@@ -16,6 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:wght@600;700&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; } /* a display rule below would win over it */
 
     :root {
       --bg: #FAF9F6;
@@ -98,6 +99,71 @@
       border-color: var(--coral);
     }
     .header-btn.primary:hover { background: var(--coral-hover); border-color: var(--coral-hover); }
+
+    /* ── Bell ───────────────────────────────── */
+    #bell-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+    #bell-btn svg { width: 18px; height: 18px; }
+    .bell-count {
+      position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--coral); color: white; border-radius: 10px; font-size: 11px; font-weight: 600; line-height: 1;
+    }
+
+    /* ── Sign-in ────────────────────────────── */
+    #invite, #gate { flex: none; }
+    #invite {
+      display: flex; align-items: center; gap: 12px; justify-content: space-between;
+      padding: 10px 16px 10px 20px; background: var(--coral-light); border-bottom: 1px solid var(--border);
+    }
+    #gate { padding: 48px 24px; max-width: 420px; }
+    #gate h2 { font-family: 'Source Serif 4', Georgia, serif; font-size: 26px; line-height: 1.2; margin-bottom: 10px; }
+    #gate p { color: var(--text-secondary); font-size: 16px; margin-bottom: 20px; }
+    .sign-in-btn { min-height: 44px; white-space: nowrap; }
+
+    /* ── Inbox ──────────────────────────────── */
+    #inbox {
+      position: fixed; inset: 0; z-index: 250; display: none; background: rgba(26, 26, 26, 0.4);
+    }
+    #inbox.open { display: block; }
+    .inbox-panel {
+      position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 100%);
+      background: var(--bg); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+    .inbox-head {
+      flex: none; display: flex; align-items: center; justify-content: space-between;
+      padding: calc(10px + env(safe-area-inset-top)) 16px 10px 20px; border-bottom: 1px solid var(--border);
+    }
+    .inbox-head h2 { font-family: 'Source Serif 4', Georgia, serif; font-size: 20px; }
+    .inbox-head button { min-width: 44px; height: 40px; font-size: 16px; }
+    .inbox-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px calc(24px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+    .inbox-list h3 { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 20px 0 8px; }
+    .inbox-empty { color: var(--text-secondary); padding: 32px 0; font-size: 15px; }
+    .act { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 8px; }
+    .act.is-new { border-left: 3px solid var(--coral); }
+    .act.is-over { background: none; }
+    .act.is-over .act-title { text-decoration: line-through; color: var(--text-secondary); }
+    .act-title { font-size: 15px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+    .act-why { color: var(--text-secondary); margin-top: 4px; overflow-wrap: anywhere; }
+    .act-meta { color: var(--text-secondary); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
+    .act-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+    .act-links a { color: var(--coral-hover); display: inline-flex; align-items: center; min-height: 32px; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+    .act-buttons { display: flex; gap: 8px; margin-top: 10px; }
+    .act-buttons button { min-height: 40px; padding: 6px 16px; }
+    .act-reason { display: flex; gap: 8px; margin-top: 10px; }
+    .act-reason input {
+      flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-medium); border-radius: var(--radius-sm);
+      font: inherit; font-size: 16px; color: var(--text); background: var(--bg);
+    }
+
+    /* Work an agent put on a card */
+    .work-chip {
+      display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; margin-top: 6px; padding: 2px 10px;
+      border: 1px solid var(--border-medium); border-radius: var(--radius-sm); background: var(--bg);
+      color: var(--text); font-size: 12px; text-decoration: none;
+    }
+    .work-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .work-chip.is-ready { border-color: var(--success); }
 
     #board {
       display: flex;
@@ -395,7 +461,7 @@
       text-align: center;
       line-height: 1.4;
       box-shadow: var(--shadow);
-      z-index: 200;
+      z-index: 400; /* above the inbox and the sheets */
     }
     #status.visible { opacity: 1; transform: translateX(-50%) translateY(0); pointer-events: auto; }
 
@@ -718,19 +784,46 @@
     }
     .btn-preview:hover { background: rgba(217, 119, 87, 0.08); color: var(--accent); }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" integrity="sha384-zbcZAIxlvJtNE3Dp5nxLXdXtXyxwOdnILY1TDPVmKFhl4r4nSUG1r8bcFXGVa4Te" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js" integrity="sha384-vdScihEZCfbPnBQf+lc7LgXUdJVYyhC3yWHUW5C5P5GpHRqVnaM6HJELJxT6IqwM" crossorigin="anonymous"></script>
 </head>
 <body>
 
 <header id="top-bar">
   <h1>Tasks</h1>
   <div class="header-actions">
+    <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10.5 20.5h3"/></svg>
+      <span class="bell-count" id="bell-count" hidden></span>
+    </button>
     <button class="header-btn" id="refresh-btn" title="Refresh" aria-label="Refresh">↻</button>
   </div>
 </header>
 
+<!-- The lock is open until his first sign-in; this asks for it. -->
+<div id="invite" hidden>
+  <span>Sign in once, and only you and your agents can open this board.</span>
+  <button class="header-btn primary sign-in-btn" data-sign-in>Sign in</button>
+</div>
+
+<div id="gate" hidden>
+  <h2 id="gate-title"></h2>
+  <p id="gate-text"></p>
+  <button class="header-btn primary sign-in-btn" data-sign-in>Sign in with Google</button>
+</div>
+
 <div id="board"></div>
+
+<!-- What agents did, suggest and are working on (84430bc4) -->
+<div id="inbox">
+  <section class="inbox-panel" role="dialog" aria-modal="true" aria-labelledby="inbox-title">
+    <div class="inbox-head">
+      <h2 id="inbox-title">Inbox</h2>
+      <button class="header-btn" id="inbox-close" aria-label="Close inbox">✕</button>
+    </div>
+    <div class="inbox-list" id="inbox-list"></div>
+  </section>
+</div>
 
 <div id="status"></div>
 
@@ -745,6 +838,10 @@
     <div class="field">
       <label>Description <button type="button" class="btn-preview" id="edit-description-preview" title="Preview as markdown">Preview</button><button type="button" class="btn-expand" id="edit-description-expand" title="Open fullscreen editor">&#9974; Expand</button></label>
       <textarea id="edit-description" data-autogrow placeholder="Add notes or details..."></textarea>
+    </div>
+    <div class="field" id="edit-work-field" hidden>
+      <label>From your agents</label>
+      <div id="edit-work"></div>
     </div>
     <div class="field" id="edit-files-field" hidden>
       <label>Files <button type="button" class="btn-expand" id="edit-files-attach" title="Attach images, PDFs or markdown">&#128206; Attach</button></label>
@@ -901,6 +998,126 @@
     return cols;
   }
 
+  // ── Sign-in (5f6d56f7) ──────────────────────────────────────────────────
+  // SB_KEY is public: it's in this page. What opens the tasks is Michael's own
+  // Google sign-in, checked by board_access() in the database. Google only
+  // trusts timetobuild.ai, so the sign-in page lives there and sends a
+  // short-lived token back after the #.
+  const LOGIN_URL = 'https://www.timetobuild.ai/todo/login';
+
+  // --- sign-in helpers ---
+  function tokenFromHash(hash) {
+    return new URLSearchParams((hash || '').replace(/^#/, '')).get('id_token');
+  }
+
+  /** A minute early, so a token can't run out on its way to the server. */
+  function needsRefresh(session, nowSeconds) {
+    return !!session && session.expires_at - 60 < nowSeconds;
+  }
+
+  /** What to show for the database's answer. null = couldn't ask. */
+  function gateFor(access, hasSession) {
+    if (access === 'open') return 'invite';
+    if (access === 'none') return hasSession ? 'wrong-account' : 'sign-in';
+    return 'board';
+  }
+  // --- end sign-in helpers ---
+
+  const SESSION_KEY = 'board-session';
+  const NONCE_KEY = 'board-nonce';
+  let refreshing = null;
+
+  function readSession() {
+    try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; }
+  }
+
+  async function requestSession(grant, body) {
+    const res = await fetch(`${SB_URL}/auth/v1/token?grant_type=${grant}`, {
+      method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw Object.assign(new Error(`Sign-in failed: ${res.status}`), { status: res.status });
+    const { access_token, refresh_token, expires_in } = await res.json();
+    const session = { access_token, refresh_token, expires_at: Math.floor(Date.now() / 1000) + expires_in };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    return session;
+  }
+
+  /** The signed-in token, renewed when needed. null when not signed in. */
+  async function accessToken() {
+    const session = readSession();
+    if (!needsRefresh(session, Date.now() / 1000)) return session?.access_token ?? null;
+    refreshing ??= renewSession().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  async function renewSession() {
+    const renew = async () => {
+      const session = readSession(); // another tab may just have renewed it
+      if (!needsRefresh(session, Date.now() / 1000)) return session?.access_token ?? null;
+      try {
+        return (await requestSession('refresh_token', { refresh_token: session.refresh_token })).access_token;
+      } catch (err) {
+        // Only a clear no ends the session. Offline or a server error doesn't.
+        if (err.status >= 400 && err.status < 500 && err.status !== 429) localStorage.removeItem(SESSION_KEY);
+        else throw err;
+        return null;
+      }
+    };
+    return navigator.locks ? navigator.locks.request('board-session', renew) : renew();
+  }
+
+  /** fetch, as him. Everything that touches tasks or files goes through here. */
+  async function sbFetch(url, options = {}) {
+    const token = await accessToken();
+    const headers = token ? { ...options.headers, Authorization: `Bearer ${token}` } : options.headers;
+    return fetch(url, { ...options, headers });
+  }
+
+  async function startSignIn() {
+    const nonce = crypto.randomUUID() + crypto.randomUUID();
+    localStorage.setItem(NONCE_KEY, nonce);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce));
+    const hash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+    location.href = `${LOGIN_URL}?n=${hash}`;
+  }
+
+  async function finishSignIn() {
+    const idToken = tokenFromHash(location.hash);
+    if (!idToken) return;
+    history.replaceState(null, '', location.pathname); // don't leave it in the address bar
+    const nonce = localStorage.getItem(NONCE_KEY);
+    localStorage.removeItem(NONCE_KEY);
+    if (!nonce) { toast('That sign-in was started somewhere else. Tap Sign in again.'); return; }
+    try {
+      await requestSession('id_token', { provider: 'google', id_token: idToken, nonce });
+    } catch (err) {
+      console.error(err);
+      toast('Google sign-in didn\'t work. Try again.');
+    }
+  }
+
+  async function boardAccess() {
+    try {
+      const res = await sbFetch(`${SB_URL}/rest/v1/rpc/board_access`, { method: 'POST', headers: sbHeaders(), body: '{}' });
+      return res.ok ? await res.json() : null;
+    } catch { return null; }
+  }
+
+  function showGate(gate) {
+    const shut = gate === 'sign-in' || gate === 'wrong-account';
+    document.getElementById('invite').hidden = gate !== 'invite';
+    document.getElementById('gate').hidden = !shut;
+    document.getElementById('board').hidden = shut;
+    if (shut) document.getElementById('bell-btn').hidden = true;
+    const wrong = gate === 'wrong-account';
+    document.getElementById('gate-title').textContent = wrong ? 'That account can\'t open this board.' : 'This board is locked.';
+    document.getElementById('gate-text').textContent = wrong ? 'Sign in with the Google account it belongs to.' : 'Sign in with your Google account to open it.';
+  }
+
+  document.querySelectorAll('[data-sign-in]').forEach(b => b.addEventListener('click', startSignIn));
+
   // ── Supabase ────────────────────────────────────────────────────────────
   function sbHeaders() {
     return {
@@ -917,17 +1134,17 @@
     if (!SB_URL || !SB_KEY) return DEMO_TASKS;
     const from = localDateStr(0);
     // Fetch dated tasks (today onward)
-    const futureRes = fetch(
+    const futureRes = sbFetch(
       `${SB_URL}/rest/v1/tasks?select=*&status=eq.open&due_date=gte.${from}&order=priority.asc,created_at.asc`,
       { headers: sbHeaders() }
     );
     // Fetch overdue tasks (before today)
-    const pastRes = fetch(
+    const pastRes = sbFetch(
       `${SB_URL}/rest/v1/tasks?select=*&status=eq.open&due_date=lt.${from}&order=priority.asc,created_at.asc`,
       { headers: sbHeaders() }
     );
     // Count undated tasks separately
-    const countRes = fetch(
+    const countRes = sbFetch(
       `${SB_URL}/rest/v1/tasks?select=id&status=eq.open&due_date=is.null`,
       { headers: sbHeaders() }
     );
@@ -947,19 +1164,21 @@
 
   async function patchTask(taskId, updates) {
     if (!SB_URL || !SB_KEY) return;
-    const res = await fetch(`${SB_URL}/rest/v1/tasks?id=eq.${taskId}`, {
+    const res = await sbFetch(`${SB_URL}/rest/v1/tasks?id=eq.${taskId}`, {
       method: 'PATCH',
       headers: sbHeaders(),
       body: JSON.stringify({ ...updates, updated_at: new Date().toISOString() }),
     });
     if (!res.ok) throw new Error(`Update failed: ${res.status}`);
+    // A locked-out request gets a cheerful 200 with no rows in it.
+    if ((await res.json()).length === 0) throw new Error('Update changed nothing');
   }
 
   // One call moves the mark: the RPC clears the old next card and sets this
   // one in a single transaction. null just clears it.
   async function setNextTask(taskId) {
     if (!SB_URL || !SB_KEY) return;
-    const res = await fetch(`${SB_URL}/rest/v1/rpc/set_next_task`, {
+    const res = await sbFetch(`${SB_URL}/rest/v1/rpc/set_next_task`, {
       method: 'POST',
       headers: sbHeaders(),
       body: JSON.stringify({ p_id: taskId }),
@@ -969,7 +1188,7 @@
 
   async function createTask({ title, priority = 3, due_date, description = null }) {
     if (!SB_URL || !SB_KEY) return null;
-    const res = await fetch(`${SB_URL}/rest/v1/tasks`, {
+    const res = await sbFetch(`${SB_URL}/rest/v1/tasks`, {
       method: 'POST',
       headers: sbHeaders(),
       body: JSON.stringify({ title, priority, due_date, description, status: 'open' }),
@@ -982,7 +1201,7 @@
 
   async function emitEvent(taskId, eventType, prev, next) {
     if (!SB_URL || !SB_KEY) return;
-    fetch(`${SB_URL}/rest/v1/task_events`, {
+    sbFetch(`${SB_URL}/rest/v1/task_events`, {
       method: 'POST',
       headers: sbHeaders(),
       body: JSON.stringify({
@@ -1046,7 +1265,7 @@
     try {
       // Open tasks only: the board never shows the rest, and it keeps the
       // answer far under the REST API's 1,000-row cap.
-      const res = await fetch(
+      const res = await sbFetch(
         `${SB_URL}/rest/v1/task_attachments?select=task_id,tasks!inner(status)&tasks.status=eq.open`,
         { headers: sbHeaders() }
       );
@@ -1059,7 +1278,7 @@
   }
 
   async function listAttachments(taskId) {
-    const res = await fetch(
+    const res = await sbFetch(
       `${SB_URL}/rest/v1/task_attachments?task_id=eq.${taskId}&select=*&order=created_at.asc`,
       { headers: sbHeaders() }
     );
@@ -1069,20 +1288,20 @@
 
   async function uploadAttachment(taskId, file) {
     const path = storagePath(taskId, file.name, crypto.randomUUID().slice(0, 8));
-    const up = await fetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(path)}`, {
+    const up = await sbFetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(path)}`, {
       method: 'POST',
       headers: storageHeaders({ 'Content-Type': file.type || 'application/octet-stream' }),
       body: file,
     });
     if (!up.ok) throw new Error(`Upload failed: ${up.status}`);
-    const res = await fetch(`${SB_URL}/rest/v1/task_attachments`, {
+    const res = await sbFetch(`${SB_URL}/rest/v1/task_attachments`, {
       method: 'POST',
       headers: sbHeaders(),
       body: JSON.stringify({ task_id: taskId, path, filename: file.name, mime: file.type || null, size_bytes: file.size }),
     });
     if (!res.ok) {
       // Don't leave an orphan object behind a failed row.
-      fetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(path)}`, { method: 'DELETE', headers: storageHeaders() }).catch(() => {});
+      sbFetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(path)}`, { method: 'DELETE', headers: storageHeaders() }).catch(() => {});
       throw new Error(`Save file failed: ${res.status}`);
     }
     const [row] = await res.json();
@@ -1092,7 +1311,7 @@
   }
 
   async function signedUrl(path) {
-    const res = await fetch(`${SB_URL}/storage/v1/object/sign/task-files/${encodeURI(path)}`, {
+    const res = await sbFetch(`${SB_URL}/storage/v1/object/sign/task-files/${encodeURI(path)}`, {
       method: 'POST',
       headers: storageHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ expiresIn: 3600 }),
@@ -1103,7 +1322,7 @@
   }
 
   async function deleteAttachment(att) {
-    const res = await fetch(`${SB_URL}/rest/v1/task_attachments?id=eq.${att.id}`, {
+    const res = await sbFetch(`${SB_URL}/rest/v1/task_attachments?id=eq.${att.id}`, {
       method: 'DELETE',
       headers: sbHeaders(),
     });
@@ -1111,7 +1330,7 @@
     attachmentCounts[att.task_id] = Math.max(0, (attachmentCounts[att.task_id] || 1) - 1);
     emitEvent(att.task_id, 'file_removed', att.filename, null);
     // The row is gone, so the board no longer shows it; the object is best effort.
-    fetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(att.path)}`, { method: 'DELETE', headers: storageHeaders() }).catch(() => {});
+    sbFetch(`${SB_URL}/storage/v1/object/task-files/${encodeURI(att.path)}`, { method: 'DELETE', headers: storageHeaders() }).catch(() => {});
   }
 
   async function uploadPending(taskId, files) {
@@ -1133,6 +1352,15 @@
     { id: 'demo-5', title: 'Call with advisor', priority: 0, due_date: localDateStr(1), status: 'open' },
     { id: 'demo-6', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
     { id: 'demo-7', title: 'Review product metrics', priority: 3, due_date: localDateStr(3), status: 'open' },
+  ];
+
+  const minutesAgo = n => new Date(Date.now() - n * 60000).toISOString();
+  const DEMO_ACTIONS = [
+    { id: 'a1', kind: 'suggest', action: 'add', status: 'pending', agent: 'Claude', title: 'New task: send the deck to Anna on Thursday', why: 'You told her you would, in the call this morning.', links: [], created_at: minutesAgo(12), seen_at: null, task_id: null },
+    { id: 'a2', kind: 'work', action: 'work', status: 'ready', agent: 'Claude', title: 'Draft of the investor update', why: null, links: [{ label: 'Open the draft', url: 'https://example.com/draft' }], created_at: minutesAgo(50), seen_at: null, task_id: 'demo-6', tasks: { title: 'Draft investor update' } },
+    { id: 'a3', kind: 'work', action: 'work', status: 'working', agent: 'Claude', title: 'Comparing three options', why: null, links: [], created_at: minutesAgo(3), seen_at: null, task_id: 'demo-1', tasks: { title: 'Review Q2 roadmap' } },
+    { id: 'a4', kind: 'did', action: 'move', status: 'applied', agent: 'Claude', title: 'Moved "Call with advisor" to tomorrow', why: 'Today is full and the advisor is travelling.', links: [], created_at: minutesAgo(200), seen_at: null, task_id: 'demo-5' },
+    { id: 'a5', kind: 'did', action: 'done', status: 'undone', agent: 'Claude', title: 'Ticked off "Submit expense report"', why: 'The receipt mail was sent.', feedback: 'One receipt is still missing', links: [], created_at: minutesAgo(1600), seen_at: minutesAgo(1500), task_id: 'demo-00' },
   ];
 
   // ── State ───────────────────────────────────────────────────────────────
@@ -1182,7 +1410,7 @@
   }
 
   function truncate(str, n = 28) {
-    return str.length > n ? str.slice(0, n) + '...' : str;
+    return escHtml(str.length > n ? str.slice(0, n) + '...' : str); // goes into the toast as HTML
   }
 
   // --- card state ---
@@ -1357,6 +1585,7 @@
       <div class="task-card${cardStateClass(task, new Date())}" draggable="${!TOUCH_ONLY}" data-id="${task.id}">
         <button class="action-btn drop-x" title="Drop" data-id="${task.id}">✕</button>
         <div class="task-title">${escHtml(task.title)} ${hasDesc}${clipBadge(attachmentCounts[task.id])}</div>
+        ${workChip(cardWork[task.id])}
         <div class="task-footer">
           <div class="footer-left">
             <div class="move-wrap">
@@ -1371,6 +1600,16 @@
         </div>
       </div>
     `;
+  }
+
+  /** Opens the work itself. Several links, or none yet: the card's sheet lists them. */
+  function workChip(work) {
+    if (!work) return '';
+    const label = work.ready ? (work.links.length === 1 ? work.links[0].label : work.title) : `${work.agent} is working on it`;
+    const inner = `<span>${escHtml(label)}</span>`;
+    return work.links.length === 1
+      ? `<a class="work-chip${work.ready ? ' is-ready' : ''}" draggable="false" href="${escHtml(work.links[0].url)}" target="_blank" rel="noopener noreferrer">${inner}</a>`
+      : `<div class="work-chip${work.ready ? ' is-ready' : ''}">${inner}</div>`;
   }
 
   function escHtml(s) {
@@ -1533,7 +1772,7 @@
     let startY = 0;
     const cancel = () => { clearTimeout(timer); timer = null; };
     card.addEventListener('touchstart', e => {
-      if (e.touches.length !== 1 || e.target.closest('.action-btn, .move-wrap, .priority-pill')) return;
+      if (e.touches.length !== 1 || e.target.closest('.action-btn, .move-wrap, .priority-pill, a')) return;
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
       timer = setTimeout(() => { timer = null; startTouchDrag(card, startX, startY); }, LONG_PRESS_MS);
@@ -1775,7 +2014,7 @@
     document.querySelectorAll('.task-card').forEach(card => {
       card.addEventListener('click', e => {
         if (suppressClick) return; // the tap that ends a touch drag isn't an edit
-        if (e.target.closest('.action-btn') || e.target.closest('.move-wrap') || e.target.closest('.priority-pill')) return;
+        if (e.target.closest('.action-btn, .move-wrap, .priority-pill, a')) return;
         openEditModal(card.dataset.id);
       });
     });
@@ -1936,8 +2175,15 @@
     document.getElementById('edit-priority').value = task.priority ?? 3;
     document.getElementById('edit-date').value = task.due_date || '';
     setSheetMode('edit');
+    showSheetWork(cardWork[taskId]);
     document.getElementById('edit-modal').classList.add('open');
     showSheetFiles(taskId);
+  }
+
+  function showSheetWork(work) {
+    document.getElementById('edit-work-field').hidden = !work;
+    document.getElementById('edit-work').innerHTML = work
+      ? `<div>${escHtml(work.title)}${work.ready ? '' : ' (working on it)'}</div>${linksHtml(work.links)}` : '';
   }
 
   // ── Files field in the sheet ────────────────────────────────────────────
@@ -1993,7 +2239,7 @@
     const ok = [];
     for (const f of picked) {
       const problem = fileProblem(f);
-      if (problem) toast(problem); else ok.push(f);
+      if (problem) toast(escHtml(problem)); else ok.push(f);
     }
     if (!ok.length) return;
     if (creatingDate) { pendingFiles.push(...ok); renderFilesField(); return; }
@@ -2077,6 +2323,7 @@
     document.getElementById('edit-priority').value = form.querySelector('.add-priority').value;
     document.getElementById('edit-date').value = date;
     setSheetMode('create');
+    showSheetWork(null);
     document.getElementById('edit-modal').classList.add('open');
     showSheetFiles(null);
     document.getElementById('edit-description').focus();
@@ -2336,11 +2583,211 @@
     }
   });
 
+  // ── Inbox (84430bc4) ────────────────────────────────────────────────────
+  // Agents act first and he undoes. Changes, undo and the rules about asking
+  // first live in database functions, so the board only shows and answers.
+
+  // --- inbox helpers ---
+  function sortInbox(actions) {
+    return {
+      ask: actions.filter(a => a.status === 'pending'),
+      work: actions.filter(a => a.kind === 'work'),
+      done: actions.filter(a => a.status !== 'pending' && a.kind !== 'work'),
+    };
+  }
+
+  /** Open questions, plus finished things he hasn't seen. Work in progress isn't news. */
+  function isNews(a) {
+    return !a.seen_at && (a.status === 'applied' || a.status === 'ready');
+  }
+  function bellCount(actions) {
+    return actions.filter(a => a.status === 'pending' || isNews(a)).length;
+  }
+
+  function webLinks(links) {
+    return (Array.isArray(links) ? links : [])
+      .filter(l => l && /^https?:\/\//i.test(l.url))
+      .map(l => ({ label: l.label || new URL(l.url).hostname, url: l.url }));
+  }
+
+  /** Task id → what its card shows: the newest work on it. */
+  function workOnCards(actions) {
+    const cards = {};
+    for (const a of [...actions].sort((x, y) => y.created_at.localeCompare(x.created_at))) {
+      const links = webLinks(a.links);
+      const shows = a.kind === 'work' || (links.length > 0 && ['applied', 'accepted', 'pending'].includes(a.status));
+      if (!a.task_id || !shows || cards[a.task_id]) continue;
+      cards[a.task_id] = { ready: a.status !== 'working', title: a.title, agent: a.agent, links };
+    }
+    return cards;
+  }
+
+  function timeAgo(iso, now) {
+    const min = Math.floor((now - new Date(iso)) / 60000);
+    if (min < 1) return 'just now';
+    if (min < 60) return `${min} min ago`;
+    const hours = Math.floor(min / 60);
+    if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+    const days = Math.floor(hours / 24);
+    return days === 1 ? 'yesterday' : `${days} days ago`;
+  }
+  // --- end inbox helpers ---
+
+  let actions = [];
+  let cardWork = {};
+  let newInInbox = new Set(); // unseen when he opened it, so they stay marked while he reads
+  let askReasonFor = null;    // the row that just got a no
+
+  async function loadInbox() {
+    if (!SB_URL || !SB_KEY) { actions = DEMO_ACTIONS; }
+    else {
+      try {
+        const res = await sbFetch(
+          `${SB_URL}/rest/v1/agent_actions?select=*,tasks(title)&order=created_at.desc&limit=150`,
+          { headers: sbHeaders() }
+        );
+        if (!res.ok) throw new Error(`Inbox failed: ${res.status}`);
+        actions = await res.json();
+      } catch (err) { console.error(err); return; } // keep what we had
+    }
+    cardWork = workOnCards(actions);
+    renderBell();
+  }
+
+  function renderBell() {
+    const n = bellCount(actions);
+    const badge = document.getElementById('bell-count');
+    document.getElementById('bell-btn').hidden = false;
+    document.getElementById('bell-btn').setAttribute('aria-label', n ? `Inbox, ${n} new` : 'Inbox');
+    badge.hidden = n === 0;
+    badge.textContent = n > 99 ? '99+' : n;
+  }
+
+  function linksHtml(links) {
+    return links.length === 0 ? '' : `<div class="act-links">${links.map(l =>
+      `<a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escHtml(l.label)}</a>`).join('')}</div>`;
+  }
+
+  const OVER = { undone: 'You undid this', rejected: 'You said no' };
+
+  function actionHtml(a) {
+    const over = OVER[a.status];
+    const state = over ?? (a.status === 'accepted' ? 'You said yes' : a.status === 'working' ? 'Working on it' : a.status === 'ready' ? 'Ready' : '');
+    const task = a.tasks?.title && !a.title.includes(a.tasks.title) ? a.tasks.title : '';
+    const buttons = a.status === 'pending'
+      ? `<button class="header-btn primary" data-decide="accept">Accept</button><button class="header-btn" data-decide="reject">Reject</button>`
+      : (a.kind !== 'work' && !over) ? `<button class="header-btn" data-decide="undo">Undo</button>` : '';
+    const reason = askReasonFor === a.id
+      ? `<form class="act-reason"><input type="text" maxlength="1000" placeholder="Why? Your agents learn from it" aria-label="Why" /><button class="header-btn">Save</button></form>`
+      : a.feedback ? `<div class="act-why">You: ${escHtml(a.feedback)}</div>` : '';
+    return `
+      <article class="act${newInInbox.has(a.id) ? ' is-new' : ''}${over ? ' is-over' : ''}" data-id="${a.id}">
+        <div class="act-title">${escHtml(a.title)}</div>
+        ${a.why ? `<div class="act-why">${escHtml(a.why)}</div>` : ''}
+        ${linksHtml(webLinks(a.links))}
+        <div class="act-meta">${[state, task, a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
+        ${reason}
+        ${buttons ? `<div class="act-buttons">${buttons}</div>` : ''}
+      </article>`;
+  }
+
+  function renderInbox() {
+    const { ask, work, done } = sortInbox(actions);
+    const section = (title, list) => list.length ? `<h3>${title}</h3>${list.map(actionHtml).join('')}` : '';
+    document.getElementById('inbox-list').innerHTML =
+      section('Waiting for your answer', ask) + section('Work on your tasks', work) + section('Done for you', done)
+      || '<div class="inbox-empty">Nothing yet. What your agents do on this board shows up here, and you can undo it.</div>';
+  }
+
+  async function openInbox() {
+    newInInbox = new Set(actions.filter(isNews).map(a => a.id));
+    askReasonFor = null;
+    renderInbox();
+    document.getElementById('inbox').classList.add('open');
+    document.getElementById('inbox-close').focus();
+    if (newInInbox.size === 0) return;
+    const seenAt = new Date().toISOString();
+    for (const a of actions) if (newInInbox.has(a.id)) a.seen_at = seenAt;
+    renderBell();
+    if (!SB_URL) return;
+    sbFetch(`${SB_URL}/rest/v1/agent_actions?id=in.(${[...newInInbox].join(',')})`, {
+      method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ seen_at: seenAt }),
+    }).catch(() => {}); // worst case the badge comes back
+  }
+
+  function closeInbox() {
+    document.getElementById('inbox').classList.remove('open');
+    document.getElementById('bell-btn').focus();
+  }
+
+  async function decide(id, decision, feedback = null) {
+    const res = await sbFetch(`${SB_URL}/rest/v1/rpc/agent_decide`, {
+      method: 'POST', headers: sbHeaders(), body: JSON.stringify({ p_id: id, p_decision: decision, p_feedback: feedback }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(body?.message || `Failed: ${res.status}`);
+    return body;
+  }
+
+  const FIELD_WORDS = { due_date: 'date', priority: 'priority', title: 'title', description: 'description', notes: 'note', status: 'status', task_type: 'type' };
+
+  async function answer(id, decision) {
+    try {
+      const { row, kept_his_change: kept = [] } = await decide(id, decision);
+      askReasonFor = decision === 'accept' ? null : id;
+      await loadTasks();
+      const said = { accept: 'Done', reject: 'Rejected', undo: 'Undone' }[decision];
+      // He had changed the same thing himself since, and that stays.
+      const note = kept.length ? ` You changed the ${kept.map(k => FIELD_WORDS[k] ?? k).join(' and ')} yourself, so that stays.` : '';
+      toast(`<span class="toast-action">${said}.</span>${note}<br><span class="toast-task">${truncate(row.title, 60)}</span>`);
+    } catch (err) {
+      console.error(err);
+      toast(escHtml(`That didn't work: ${err.message}`));
+      await loadTasks();
+    }
+    renderInbox();
+    document.querySelector('.act-reason input')?.focus();
+  }
+
+  document.getElementById('bell-btn').addEventListener('click', openInbox);
+  document.getElementById('inbox-close').addEventListener('click', closeInbox);
+  document.getElementById('inbox').addEventListener('click', e => { if (e.target === e.currentTarget) closeInbox(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('inbox').classList.contains('open')) closeInbox();
+  });
+  document.getElementById('inbox-list').addEventListener('click', e => {
+    const btn = e.target.closest('[data-decide]');
+    if (!btn) return;
+    const row = btn.closest('.act');
+    row.querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
+    answer(row.dataset.id, btn.dataset.decide);
+  });
+  document.getElementById('inbox-list').addEventListener('submit', async e => {
+    e.preventDefault();
+    const id = e.target.closest('.act').dataset.id;
+    const text = e.target.querySelector('input').value.trim();
+    if (text) {
+      try {
+        await decide(id, 'feedback', text);
+        actions.find(a => a.id === id).feedback = text;
+      } catch (err) { console.error(err); toast('Could not save that. Try again.'); return; }
+    }
+    askReasonFor = null;
+    renderInbox();
+  });
+
   // ── Load ────────────────────────────────────────────────────────────────
+  let loadedAt = 0;
+
   async function loadTasks() {
     try {
       await commitAllPriorities(); // or the reload would undo taps still settling
-      [tasks] = await Promise.all([fetchTasks(), loadAttachmentCounts()]);
+      const [access, loaded] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), loadAttachmentCounts(), loadInbox()]);
+      const gate = gateFor(access, !!readSession());
+      showGate(gate);
+      loadedAt = Date.now();
+      if (gate === 'sign-in' || gate === 'wrong-account') { tasks = []; return; }
+      tasks = loaded;
       buildBoard();
       if (!SB_URL) toast('Demo mode');
     } catch (err) {
@@ -2351,7 +2798,14 @@
 
   document.getElementById('refresh-btn').addEventListener('click', loadTasks);
 
-  loadTasks();
+  // Agents work while the app is closed, so coming back to it shows their
+  // changes. Not while he is in the middle of something.
+  document.addEventListener('visibilitychange', () => {
+    const busy = document.querySelector('.modal-overlay.open, .add-task-form.open, #inbox.open') || touchDrag || draggedId;
+    if (document.visibilityState === 'visible' && !busy && Date.now() - loadedAt > 60000) loadTasks();
+  });
+
+  finishSignIn().then(loadTasks);
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
