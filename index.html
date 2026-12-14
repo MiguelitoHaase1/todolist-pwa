@@ -1960,7 +1960,10 @@
     // Touch: HTML5 drag never fires for a finger, so a long press lifts the card
     document.querySelectorAll('.task-card').forEach(attachTouchDrag);
     document.querySelectorAll('a.work-chip').forEach(a => {
-      a.addEventListener('click', () => markCardSeen(a.closest('.task-card').dataset.id));
+      a.addEventListener('click', () => {
+        const id = a.closest('.task-card').dataset.id;
+        markCardSeen(id, cardWork[id]?.id);
+      });
     });
 
     // P pill — tap cycles P0 → P4. The card stays put while you tap; it
@@ -2203,18 +2206,91 @@
   })();
 
   // ── Edit Modal ──────────────────────────────────────────────────────────
+  let sheetTask = null;   // the task the sheet opened with, kept even if it leaves the board
+  let sheetOpened = null; // what the fields held before he touched them
+  const SHEET_FIELDS = { title: 'edit-title', description: 'edit-description', priority: 'edit-priority', due_date: 'edit-date' };
+
+  // --- open sheet helpers ---
+  /** A task the way the form fields hold it. */
+  function sheetValues(task) {
+    return {
+      title: (task.title ?? '').replace(/[\r\n]/g, ''),
+      description: (task.description ?? '').replace(/\r\n?/g, '\n'),
+      priority: String(task.priority ?? 3),
+      due_date: task.due_date ?? '',
+    };
+  }
+
+  /** The task changed under the open sheet. Fields he typed in stay his. */
+  function freshSheet(opened, form, now) {
+    const mine = Object.keys(now).filter(k => form[k] !== opened[k]);
+    return {
+      form: Object.fromEntries(Object.keys(now).map(k => [k, mine.includes(k) ? form[k] : now[k]])),
+      kept: mine.filter(k => now[k] !== opened[k] && now[k] !== form[k]),
+    };
+  }
+
+  /** Only what he changed himself, ready to save. */
+  function sheetEdits(opened, form) {
+    const edits = {};
+    const title = form.title.trim();
+    if (title && title !== opened.title.trim()) edits.title = title;
+    if (form.description.trim() !== opened.description.trim()) edits.description = form.description.trim() || null;
+    if (form.priority !== opened.priority) edits.priority = parseInt(form.priority, 10);
+    if (form.due_date && form.due_date !== opened.due_date) edits.due_date = form.due_date;
+    return edits;
+  }
+  // --- end open sheet helpers ---
+
+  function readSheet() {
+    const form = Object.fromEntries(Object.entries(SHEET_FIELDS).map(([k, id]) => [k, document.getElementById(id).value]));
+    const full = document.getElementById('desc-fullscreen-modal');
+    if (full.classList.contains('open')) form.description = document.getElementById('desc-fullscreen-textarea').value;
+    return form;
+  }
+
+  function writeSheet(form) {
+    const now = readSheet();
+    for (const [k, id] of Object.entries(SHEET_FIELDS)) {
+      if (form[k] === now[k]) continue; // leave his cursor alone
+      document.getElementById(id).value = form[k];
+      if (k === 'description') {
+        document.getElementById('desc-fullscreen-textarea').value = form[k];
+        document.getElementById(id).dispatchEvent(new Event('input', { bubbles: true })); // the box grows with it
+      }
+    }
+  }
+
+  /** After an answer or a reload. Returns what to tell him when his typing is in the way. */
+  function refreshSheet() {
+    if (!editingId) return '';
+    const task = tasks.find(t => t.id === editingId);
+    if (!task) { // done, dropped or taken off the board
+      if (Object.keys(sheetEdits(sheetOpened, readSheet())).length) return 'This task just left the board. Save still keeps what you wrote.';
+      closeSheet();
+      return '';
+    }
+    const now = sheetValues(task);
+    const { form, kept } = freshSheet(sheetOpened, readSheet(), now);
+    writeSheet(form);
+    sheetTask = task;
+    sheetOpened = now;
+    return kept.length ? `You were editing the ${kept.map(k => FIELD_WORDS[k]).join(' and ')}, so yours stays in the box. Save keeps it, Cancel drops it.` : '';
+  }
+
   function openEditModal(taskId) {
     commitPriority(taskId); // settle pill taps first, so the sheet shows and saves the real P
     const task = tasks.find(t => t.id === taskId);
     if (!task) return;
     editingId = taskId;
     creatingDate = null;
-    document.getElementById('edit-title').value = task.title;
-    document.getElementById('edit-description').value = task.description || '';
-    document.getElementById('edit-priority').value = task.priority ?? 3;
-    document.getElementById('edit-date').value = task.due_date || '';
+    sheetTask = task;
+    sheetOpened = sheetValues(task);
+    writeSheet(sheetOpened);
     setSheetMode('edit');
     sheetNewsFor = null;
+    sheetDetails = {};
+    askReasonFor = null;
     showSheetActions(taskId);
     markCardSeen(taskId);
     document.getElementById('edit-modal').classList.add('open');
@@ -2227,36 +2303,44 @@
     const fresh = new Set(list.filter(isNewOnCard).map(a => a.id));
     sheetNews = taskId === sheetNewsFor ? new Set([...sheetNews, ...fresh]) : fresh; // stay marked while the sheet is open
     sheetNewsFor = taskId;
-    const draw = (details = {}) => {
+    const draw = () => {
+      const typed = document.querySelector('#edit-work .act-reason input');
+      const reason = typed && { id: typed.closest('.act').dataset.id, text: typed.value, active: typed === document.activeElement };
+      // A suggestion has no before yet. What it would change is the task as it is now.
+      const before = a => a.status === 'pending' ? tasks.find(t => t.id === taskId) : (sheetDetails[a.id] ?? a).previous;
       const rows = which => which.map(a =>
-        actionHtml(a, sheetNews.has(a.id), whatChanged(details[a.id]?.changes, details[a.id]?.previous))).join('');
+        actionHtml(a, sheetNews.has(a.id), whatChanged((sheetDetails[a.id] ?? a).changes, before(a)))).join('');
       const onTop = a => sheetNews.has(a.id) || a.kind === 'work';
       const earlier = list.filter(a => !onTop(a));
       document.getElementById('edit-work').innerHTML = rows(list.filter(onTop))
         + (earlier.length ? `<details><summary>Earlier (${earlier.length})</summary>${rows(earlier)}</details>` : '');
+      const again = document.querySelector('#edit-work .act-reason input');
+      if (reason && again?.closest('.act').dataset.id === reason.id) { again.value = reason.text; if (reason.active) again.focus(); }
     };
     document.getElementById('edit-work-field').hidden = list.length === 0;
-    draw(Object.fromEntries(list.map(a => [a.id, a])));
+    draw();
     const ids = list.filter(a => a.kind !== 'work').map(a => a.id);
     if (!SB_URL || ids.length === 0) return;
     try {
       // The old and new texts can be long, so they only come along when a card is opened.
       const res = await sbFetch(`${SB_URL}/rest/v1/agent_actions?select=id,changes,previous&id=in.(${ids.join(',')})`, { headers: sbHeaders() });
       if (!res.ok) throw new Error(`Details failed: ${res.status}`);
-      const details = Object.fromEntries((await res.json()).map(d => [d.id, d]));
-      if (editingId === taskId && !document.querySelector('#edit-work .act-reason')) draw(details);
+      const details = await res.json();
+      if (editingId !== taskId) return;
+      for (const d of details) sheetDetails[d.id] = d;
+      draw();
     } catch (err) { console.error(err); } // the titles are there already
   }
 
-  /** He opened the card, or the work on it. */
-  function markCardSeen(taskId) {
-    const seen = actions.filter(a => a.task_id === taskId && isNewOnCard(a));
+  /** He opened the card and saw it all, or only tapped the link to one piece of work. */
+  function markCardSeen(taskId, onlyId = null) {
+    const seen = actions.filter(a => a.task_id === taskId && isNewOnCard(a) && (!onlyId || a.id === onlyId));
     if (seen.length === 0) return;
     const now = new Date().toISOString();
     for (const a of seen) { a.card_seen_at = now; a.seen_at ??= now; }
     sortOutCards();
     renderBell();
-    document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
+    if (!cardMarks.has(taskId)) document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
     if (!SB_URL) return;
     sbFetch(`${SB_URL}/rest/v1/agent_actions?id=in.(${seen.map(a => a.id).join(',')})`, {
       method: 'PATCH', headers: sbHeaders(), body: JSON.stringify({ card_seen_at: now, seen_at: now }),
@@ -2596,39 +2680,15 @@
   document.getElementById('edit-save').addEventListener('click', async () => {
     if (creatingDate) { await saveNewTask(); return; }
     if (!editingId) return;
-    const task = tasks.find(t => t.id === editingId);
-    if (!task) return;
+    const task = tasks.find(t => t.id === editingId) ?? sheetTask;
+    const updates = sheetEdits(sheetOpened, readSheet());
 
-    const newTitle = document.getElementById('edit-title').value.trim();
-    const newDesc = document.getElementById('edit-description').value.trim() || null;
-    const newPriority = parseInt(document.getElementById('edit-priority').value);
-    const newDate = document.getElementById('edit-date').value;
-
-    const updates = {};
-    if (newTitle && newTitle !== task.title) {
-      updates.title = newTitle;
-      emitEvent(editingId, 'title_changed', task.title, newTitle);
-      task.title = newTitle;
-    }
-    const oldDesc = task.description || null;
-    if (newDesc !== oldDesc) {
-      updates.description = newDesc;
-      task.description = newDesc;
-    }
-    if (newPriority !== task.priority) {
-      emitEvent(editingId, 'priority_changed', String(task.priority), String(newPriority));
-      updates.priority = newPriority;
-      task.priority = newPriority;
-      updates.sort_order = null; // re-slot at the new P level
-      task.sort_order = null;
-    }
-    if (newDate && newDate !== task.due_date) {
-      emitEvent(editingId, 'deferred', task.due_date, newDate);
-      updates.due_date = newDate;
-      task.due_date = newDate;
-      updates.sort_order = null; // a new day starts the card at its P level
-      task.sort_order = null;
-    }
+    if ('title' in updates) emitEvent(task.id, 'title_changed', task.title, updates.title);
+    if ('priority' in updates) emitEvent(task.id, 'priority_changed', String(task.priority), String(updates.priority));
+    if ('due_date' in updates) emitEvent(task.id, 'deferred', task.due_date, updates.due_date);
+    // A new level or a new day starts the card at its P level.
+    if ('priority' in updates || 'due_date' in updates) updates.sort_order = null;
+    Object.assign(task, updates);
 
     document.getElementById('edit-modal').classList.remove('open');
     editingId = null;
@@ -2643,7 +2703,7 @@
       toast(`<span class="toast-action">Saved</span> ${changes.join(', ')}<br><span class="toast-task">${truncate(task.title)}</span>`);
       try {
         await inOrder(() => patchTask(task.id, updates));
-        if ('sort_order' in updates) await pinLanding(task);
+        if ('sort_order' in updates && tasks.includes(task)) await pinLanding(task);
       } catch { toast('Save failed'); }
     }
   });
@@ -2682,7 +2742,7 @@
       const links = webLinks(a.links);
       const shows = a.kind === 'work' || (links.length > 0 && ['applied', 'accepted', 'pending'].includes(a.status));
       if (!a.task_id || !shows || cards[a.task_id]) continue;
-      cards[a.task_id] = { ready: a.status !== 'working', title: a.title, agent: a.agent, links };
+      cards[a.task_id] = { id: a.id, ready: a.status !== 'working', title: a.title, agent: a.agent, links };
     }
     return cards;
   }
@@ -2710,9 +2770,12 @@
       if (key === 'description') {
         const [was, now] = [before ?? '', after ?? ''];
         const missingFrom = (a, b) => a.split('\n').filter(l => l.trim() && !b.split('\n').includes(l)).join('\n');
-        if (now.startsWith(was) && now.slice(was.length).trim()) out.push({ label: 'Added', text: now.slice(was.length).trim() });
-        else if (missingFrom(now, was)) out.push({ label: 'New text', text: missingFrom(now, was) });
-        else if (missingFrom(was, now)) out.push({ label: 'Took away', text: missingFrom(was, now) });
+        if (before === undefined) { if (now.trim()) out.push({ label: 'New text', text: now.trim() }); }
+        else if (now.startsWith(was) && now.slice(was.length).trim()) out.push({ label: 'Added', text: now.slice(was.length).trim() });
+        else {
+          if (missingFrom(now, was)) out.push({ label: 'New text', text: missingFrom(now, was) });
+          if (missingFrom(was, now)) out.push({ label: 'Removed', text: missingFrom(was, now) });
+        }
       } else if (words[key]) {
         const say = v => show[key] ? show[key](v) : v;
         out.push({ label: words[key], text: before === undefined ? say(after) : `${say(before)} → ${say(after)}` });
@@ -2740,6 +2803,7 @@
   let askReasonFor = null;    // the row that just got a no
   let sheetNews = new Set();  // the same for the open card
   let sheetNewsFor = null;
+  let sheetDetails = {};      // action id → the texts before and after, for the open card
 
   async function loadInbox() {
     if (!SB_URL || !SB_KEY) { actions = DEMO_ACTIONS; }
@@ -2847,16 +2911,14 @@
     else renderInbox();
   }
 
-  /** His answer changed the task, so change the open sheet too. Or Save would put the old text back. */
+  /** His answer changed the task, so the open sheet follows. Or Save would put the old text back. */
   function answerInSheet(row, values, kept) {
-    if (row.status === 'undone' && row.action === 'add') { document.getElementById('edit-modal').classList.remove('open'); editingId = null; return; }
-    const fields = { title: 'edit-title', description: 'edit-description', priority: 'edit-priority', due_date: 'edit-date' };
     const task = tasks.find(t => t.id === editingId);
-    for (const [key, value] of Object.entries(values ?? {})) {
-      if (!fields[key] || kept.includes(key)) continue;
-      document.getElementById(fields[key]).value = value ?? '';
-      if (task) task[key] = value;
+    if (row.status === 'undone' && row.action === 'add') tasks = tasks.filter(t => t !== task);
+    else for (const [key, value] of Object.entries(values ?? {})) {
+      if (task && key in SHEET_FIELDS && !kept.includes(key)) task[key] = value;
     }
+    return refreshSheet();
   }
 
   async function answer(id, decision, list) {
@@ -2867,11 +2929,12 @@
       actions = actions.map(a => a.id === id ? { ...a, ...row } : a);
       sortOutCards();
       renderBell();
-      if (decision !== 'reject' && row.task_id === editingId) answerInSheet(row, decision === 'undo' ? row.previous : row.changes, kept);
+      const typing = decision !== 'reject' && editingId && row.task_id === editingId
+        ? answerInSheet(row, decision === 'undo' ? row.previous : row.changes, kept) : '';
       const said = { accept: 'Done', reject: 'Rejected', undo: 'Undone' }[decision];
       // He had changed the same thing himself since, and that stays.
       const note = kept.length ? ` You changed the ${kept.map(k => FIELD_WORDS[k] ?? k).join(' and ')} yourself, so that stays.` : '';
-      toast(`<span class="toast-action">${said}.</span>${note}<br><span class="toast-task">${truncate(row.title, 60)}</span>`);
+      toast(`<span class="toast-action">${said}.</span>${note} ${typing}<br><span class="toast-task">${truncate(row.title, 60)}</span>`);
     } catch (err) {
       console.error(err);
       toast(escHtml(`That didn't work: ${err.message}`));
@@ -2933,6 +2996,8 @@
       if (shut) { tasks = []; return; }
       tasks = loaded;
       buildBoard();
+      const typing = refreshSheet();
+      if (typing) toast(typing);
       if (!SB_URL) toast('Demo mode');
     } catch (err) {
       toast('Error loading tasks');

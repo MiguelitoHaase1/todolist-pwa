@@ -212,7 +212,7 @@ describe("wiring", () => {
   });
 
   it("a priority change from the edit sheet clears sort_order too", () => {
-    assert.match(html, /newPriority !== task\.priority\)[\s\S]{0,300}updates\.sort_order = null/);
+    assert.match(html, /'priority' in updates \|\| 'due_date' in updates\) updates\.sort_order = null/);
   });
 
   it("has a touch path: long-press starts the drag and touchmove blocks scrolling", () => {

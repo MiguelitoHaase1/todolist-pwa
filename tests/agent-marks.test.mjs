@@ -48,8 +48,8 @@ describe("what the card's sheet shows", () => {
     assert.deepEqual(h().whatChanged({ description: "Mine.\n\nNote: https://x.dev" }, { description: "Mine." }), [{ label: "Added", text: "Note: https://x.dev" }]);
   });
   it("shows new lines when the text was reworked, and says so when text only went away", () => {
-    assert.deepEqual(h().whatChanged({ description: "A\nB2\nC" }, { description: "A\nB\nC" }), [{ label: "New text", text: "B2" }]);
-    assert.deepEqual(h().whatChanged({ description: "A" }, { description: "A\nB" }), [{ label: "Took away", text: "B" }]);
+    assert.deepEqual(h().whatChanged({ description: "A\nB2\nC" }, { description: "A\nB\nC" }), [{ label: "New text", text: "B2" }, { label: "Removed", text: "B" }]);
+    assert.deepEqual(h().whatChanged({ description: "A" }, { description: "A\nB" }), [{ label: "Removed", text: "B" }]);
   });
   it("shows before and after for the short fields", () => {
     assert.deepEqual(h().whatChanged({ due_date: "2026-12-18", priority: 1 }, { due_date: "2026-12-16", priority: 3 }), [
