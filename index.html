@@ -532,6 +532,33 @@
       color: var(--text);
     }
 
+    /* The card's heading and its X stay at the top while the card scrolls (9374c3e8). */
+    .modal-head {
+      position: sticky;
+      top: -28px;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: -28px -24px 20px;
+      padding: 16px 12px 12px 24px;
+      background: var(--surface);
+    }
+    .modal-head h2 { margin-bottom: 0; }
+    .modal-x {
+      flex: none;
+      width: 44px;
+      height: 44px;
+      border: none;
+      background: none;
+      font-size: 28px;
+      line-height: 1;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .modal-x:hover { color: var(--text); background: var(--border); }
+
     .field { margin-bottom: 16px; }
 
     .field label {
@@ -857,7 +884,10 @@
 <!-- Edit Modal -->
 <div class="modal-overlay" id="edit-modal">
   <div class="modal">
-    <h2>Edit Task</h2>
+    <div class="modal-head">
+      <h2>Edit Task</h2>
+      <button type="button" class="modal-x" id="edit-close" title="Close" aria-label="Close">&times;</button>
+    </div>
     <div class="field" id="edit-work-field" hidden>
       <label>From your agents</label>
       <div id="edit-work"></div>
@@ -2591,6 +2621,19 @@
 
   document.getElementById('add-btn').addEventListener('click', () => openCreateSheet(localDateStr(1)));
   document.getElementById('edit-cancel').addEventListener('click', closeSheet);
+
+  // The X closes the card like Trello does: what he changed is kept, through
+  // the same path as Save. An empty new card just closes (9374c3e8).
+  // --- close x ---
+  function closeAction({ creating, title }) {
+    return creating && !title.trim() ? 'close' : 'save';
+  }
+  // --- end close x ---
+  document.getElementById('edit-close').addEventListener('click', () => {
+    const action = closeAction({ creating: !!creatingDate, title: document.getElementById('edit-title').value });
+    if (action === 'save') document.getElementById('edit-save').click();
+    else closeSheet();
+  });
 
   document.getElementById('edit-modal').addEventListener('click', e => {
     if (e.target === e.currentTarget) closeSheet();
