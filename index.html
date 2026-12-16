@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Tasks · Time To Build</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="piece-o.svg" />
-  <link rel="icon" type="image/png" sizes="192x192" href="piece-o-192.png" />
-  <link rel="apple-touch-icon" href="piece-o-180.png" />
+  <link rel="icon" type="image/svg+xml" href="piece-o-tilt.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="piece-o-tilt-192.png" />
+  <link rel="apple-touch-icon" href="piece-o-tilt-180.png" />
   <meta name="theme-color" content="#EBF1E4" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -834,7 +834,7 @@
     .btn-drop, .btn-expand, .btn-preview, .add-task-trigger, .add-task-form .add-btn, .add-task-form .add-priority,
     .act-meta, .act-links a, .inbox-list h3, .work-chip, .bell-count, .file-size, .done-note-undo, #status { font-family: var(--mono); font-weight: 400; }
     .header-btn.primary { font-weight: 500; }
-    #top-bar h1 svg { height: 22px; width: auto; display: block; }
+    #top-bar h1 svg { height: 30px; width: auto; display: block; }
     :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" integrity="sha384-zbcZAIxlvJtNE3Dp5nxLXdXtXyxwOdnILY1TDPVmKFhl4r4nSUG1r8bcFXGVa4Te" crossorigin="anonymous"></script>
@@ -843,7 +843,7 @@
 <body>
 
 <header id="top-bar">
-  <h1><svg viewBox="0 0 90 90" aria-hidden="true"><path fill="#161F36" d="M0 0h42v42H0zM0 48h42v42H0zM48 48h42v42H48z"/><path fill="#BB452F" d="M48 0h42v42H48z"/></svg>Tasks</h1>
+  <h1><svg viewBox="-19 -19 128 128" aria-hidden="true"><g transform="rotate(-45 45 45)"><path fill="#161F36" d="M0 0h42v42H0zM0 48h42v42H0zM48 48h42v42H48z"/><path fill="#BB452F" d="M48 0h42v42H48z"/></g></svg>Tasks</h1>
   <div class="header-actions">
     <button class="header-btn" id="add-btn" title="New task" aria-label="New task" hidden>+</button>
     <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
