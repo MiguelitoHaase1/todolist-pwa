@@ -8,17 +8,17 @@
   "theme_color": "#EBF1E4",
   "icons": [
     {
-      "src": "piece-o-tilt-192.png",
+      "src": "piece-j-tick-192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "piece-o-tilt-512.png",
+      "src": "piece-j-tick-512.png",
       "sizes": "512x512",
       "type": "image/png"
     },
     {
-      "src": "piece-o-tilt-512.png",
+      "src": "piece-j-tick-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
