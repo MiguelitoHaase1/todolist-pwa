@@ -120,7 +120,7 @@ describe("the plus", () => {
   });
   it("More still brings along what he typed in the column", () => {
     assert.match(html, /openCreateSheet\(btn\.dataset\.date, form\.querySelector\('\.add-title'\)\.value, form\.querySelector\('\.add-priority'\)\.value\)/);
-    assert.match(html, /function openCreateSheet\(date, title = '', priority = '3'\)/);
+    assert.match(html, /function openCreateSheet\(date, title = '', priority = '3', /);
   });
   it("is hidden while the board is locked", () => {
     assert.match(fn("function showGate("), /add-btn'\)\.hidden = shut/);
