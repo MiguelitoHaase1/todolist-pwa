@@ -3357,7 +3357,25 @@
     if (document.visibilityState === 'visible' && !isBusy() && Date.now() - loadedAt > 60000) loadTasks({ byItself: true });
   });
 
-  finishSignIn().then(() => loadTasks());
+  // --- add link ---
+  /** The iPhone widget's plus links to /?add=1 (1c35fbb3): a widget can't type. */
+  function wantsAdd(search) {
+    return new URLSearchParams(search).get('add') === '1';
+  }
+  function withoutAdd(pathAndSearch) {
+    const [path, search = ''] = pathAndSearch.split('?');
+    const params = new URLSearchParams(search);
+    params.delete('add');
+    const rest = params.toString();
+    return rest ? `${path}?${rest}` : path;
+  }
+  // --- end add link ---
+
+  finishSignIn().then(() => loadTasks()).then(() => {
+    if (!wantsAdd(location.search) || document.getElementById('board').hidden) return; // locked: nothing to add to
+    history.replaceState(null, '', withoutAdd(location.pathname + location.search) + location.hash);
+    openCreateSheet(localDateStr(0));
+  });
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
