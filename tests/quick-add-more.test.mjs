@@ -62,7 +62,7 @@ describe("quick add more wiring", () => {
   it("Save creates a task when the sheet is in create mode", () => {
     const save = html.slice(html.indexOf("getElementById('edit-save').addEventListener"));
     assert.match(save.slice(0, 400), /if \(creatingDate\)[\s\S]{0,80}saveNewTask\(/);
-    assert.match(html, /async function saveNewTask\(\)[\s\S]{0,600}createTask\(/);
+    assert.match(html, /async function saveNewTask\(\)[\s\S]{0,700}createTask\(/);
   });
   it("closing the sheet leaves create mode", () => {
     assert.match(html, /function closeSheet\(\)[\s\S]{0,300}creatingDate = null/);

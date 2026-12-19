@@ -2346,6 +2346,7 @@
     if (!task) return;
     editingId = taskId;
     creatingDate = null;
+    creatingCrm = null;
     sheetTask = task;
     sheetOpened = sheetValues(task);
     writeSheet(sheetOpened);
@@ -2539,6 +2540,7 @@
   // The edit sheet doubles as the full "new task" card. creatingDate is the
   // column it was opened from; null means the sheet is editing a task.
   let creatingDate = null;
+  let creatingCrm = null; // the CRM project the new card was filled in from
 
   // --- quick add more ---
   function newTaskFromSheet({ title, description, priority, date }, columnDate) {
@@ -2562,12 +2564,13 @@
     document.getElementById('edit-ask-field').hidden = creating; // it isn't on the board yet
   }
 
-  /** From More in a column with what he typed there, or from the plus in the top bar. */
-  function openCreateSheet(date, title = '', priority = '3') {
+  /** From More in a column with what he typed there, from the plus in the top bar, or filled in from the CRM. */
+  function openCreateSheet(date, title = '', priority = '3', { description = '', crm = null } = {}) {
     editingId = null;
     creatingDate = date;
+    creatingCrm = crm;
     document.getElementById('edit-title').value = title;
-    document.getElementById('edit-description').value = '';
+    document.getElementById('edit-description').value = description;
     document.getElementById('edit-priority').value = priority;
     document.getElementById('edit-date').value = date;
     setSheetMode('create');
@@ -2583,6 +2586,7 @@
     document.getElementById('edit-modal').classList.remove('open');
     editingId = null;
     creatingDate = null;
+    creatingCrm = null;
     sheetFiles = [];
     pendingFiles = [];
   }
@@ -2595,6 +2599,7 @@
       date: document.getElementById('edit-date').value,
     };
     const date = creatingDate;
+    const crm = creatingCrm;
     const files = pendingFiles.slice();
     const draft = newTaskFromSheet(fields, date);
     if (!draft) { document.getElementById('edit-title').focus(); return; }
@@ -2610,6 +2615,7 @@
       buildBoard();
       scrollToCard(task.id);
       toast(`<span class="toast-action">+ Added</span> ${friendlyDate(draft.due_date)}<br><span class="toast-task">${truncate(draft.title)}</span>`);
+      if (created && crm) tellCrm(crm, created.id);
       if (created && files.length) { await uploadPending(created.id, files); buildBoard(); }
     } catch (err) {
       console.error(err);
@@ -2623,14 +2629,15 @@
   document.getElementById('edit-cancel').addEventListener('click', closeSheet);
 
   // The X closes the card like Trello does: what he changed is kept, through
-  // the same path as Save. An empty new card just closes (9374c3e8).
+  // the same path as Save. An empty new card just closes (9374c3e8), and so
+  // does one the CRM filled in: only Add puts that on his list.
   // --- close x ---
-  function closeAction({ creating, title }) {
-    return creating && !title.trim() ? 'close' : 'save';
+  function closeAction({ creating, title, fromCrm = false }) {
+    return creating && (fromCrm || !title.trim()) ? 'close' : 'save';
   }
   // --- end close x ---
   document.getElementById('edit-close').addEventListener('click', () => {
-    const action = closeAction({ creating: !!creatingDate, title: document.getElementById('edit-title').value });
+    const action = closeAction({ creating: !!creatingDate, title: document.getElementById('edit-title').value, fromCrm: !!creatingCrm });
     if (action === 'save') document.getElementById('edit-save').click();
     else closeSheet();
   });
@@ -3366,14 +3373,60 @@
     const [path, search = ''] = pathAndSearch.split('?');
     const params = new URLSearchParams(search);
     params.delete('add');
+    params.delete('crm');
     const rest = params.toString();
     return rest ? `${path}?${rest}` : path;
   }
+  /** The CRM widget adds which project it is about: /?add=1&crm=<project id>. Anything that isn't an id is ignored. */
+  function crmProject(search) {
+    const id = new URLSearchParams(search).get('crm') ?? '';
+    return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
+  }
+  function cardFromCrm(p, today) {
+    return {
+      title: p.next_step ?? '',
+      description: [[p.company, p.champion].filter(Boolean).join(' · '), p.why_now, `CRM: ${p.title}`].filter(Boolean).join('\n'),
+      date: p.next_step_date >= today ? p.next_step_date : today, // no date counts as today
+    };
+  }
   // --- end add link ---
+
+  /** The CRM is another database. Its own server answers, at /api/crm (vercel.json), and checks that it is him. */
+  async function askCrm(body) {
+    const res = await sbFetch('/api/crm', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000),
+    });
+    const answer = await res.json().catch(() => null);
+    if (!res.ok || !answer) throw new Error(answer?.error || `CRM: ${res.status}`);
+    return answer;
+  }
+
+  async function openFromCrm(id) {
+    toast('Getting it from the CRM…');
+    const p = await askCrm({ op: 'prefill', id }).catch(err => { console.error(err); return null; });
+    if (editingId || isBusy()) return; // he opened something else meanwhile
+    if (!p) { openCreateSheet(localDateStr(0)); toast('Couldn\'t fill this in from the CRM.'); return; }
+    const { title, description, date } = cardFromCrm(p, localDateStr(0));
+    document.getElementById('status').classList.remove('visible');
+    openCreateSheet(date, title, undefined, { description, crm: id });
+  }
+
+  /** The new task is now that project's next step, so the CRM stops suggesting it. The task is saved either way. */
+  async function tellCrm(id, task) {
+    try {
+      const { linked } = await askCrm({ op: 'link', id, task });
+      if (!linked) toast('Added. In the CRM the meeting stays as the next step.');
+    } catch (err) {
+      console.error(err);
+      toast('Added. The CRM didn\'t get the message, so it may suggest it again.');
+    }
+  }
 
   finishSignIn().then(() => loadTasks()).then(() => {
     if (!wantsAdd(location.search) || document.getElementById('board').hidden) return; // locked: nothing to add to
+    const crm = crmProject(location.search);
     history.replaceState(null, '', withoutAdd(location.pathname + location.search) + location.hash);
+    if (crm) return openFromCrm(crm);
     openCreateSheet(localDateStr(0));
   });
 
