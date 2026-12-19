@@ -2346,6 +2346,7 @@
     if (!task) return;
     editingId = taskId;
     creatingDate = null;
+    creatingCrm = null;
     sheetTask = task;
     sheetOpened = sheetValues(task);
     writeSheet(sheetOpened);
@@ -3404,7 +3405,7 @@
     toast('Getting it from the CRM…');
     const p = await askCrm({ op: 'prefill', id }).catch(err => { console.error(err); return null; });
     if (editingId || isBusy()) return; // he opened something else meanwhile
-    if (!p) { openCreateSheet(localDateStr(0)); toast('The CRM had nothing to fill in.'); return; }
+    if (!p) { openCreateSheet(localDateStr(0)); toast('Couldn\'t fill this in from the CRM.'); return; }
     const { title, description, date } = cardFromCrm(p, localDateStr(0));
     document.getElementById('status').classList.remove('visible');
     openCreateSheet(date, title, undefined, { description, crm: id });
