@@ -24,18 +24,19 @@ const ago = (s) => new Date(NOW - s * 1000).toISOString();
 const state = (ask, actions = []) => block("ask helpers", "askState").askState({ task_id: "t", created_at: ago(10), ...ask }, actions, NOW);
 
 describe("where a prompt is", () => {
-  it("on its way, then with the PA", () => {
-    assert.deepEqual([state({}).text, state({}).waiting], ["On its way to your PA", true]);
-    assert.equal(state({ claimed_at: ago(8), posted_at: ago(7) }).text, "With your PA");
+  it("on its way, then in the channel the router picked", () => {
+    assert.deepEqual([state({}).text, state({}).waiting], ["On its way to Discord", true]);
+    assert.equal(state({ claimed_at: ago(8), posted_at: ago(7), channel: "crm-assistant" }).text, "With #crm-assistant");
+    assert.equal(state({ claimed_at: ago(8), posted_at: ago(7) }).text, "With #pa"); // rows from before 2026-12-21
   });
   it("says so when the Mac mini doesn't pick it up", () => {
     assert.match(state({ created_at: ago(120) }).text, /Waiting for the Mac mini/);
     assert.match(state({ created_at: ago(120), claimed_at: ago(110) }).text, /may have started/i);
   });
-  it("says so when the PA stays silent, and when it never started", () => {
-    assert.match(state({ created_at: ago(900), claimed_at: ago(899), posted_at: ago(898) }).text, /No sign from your PA/);
+  it("says so when the channel stays silent, and when it never started", () => {
+    assert.equal(state({ created_at: ago(900), claimed_at: ago(899), posted_at: ago(898), channel: "research" }).text, "No sign from #research yet. Look there");
     const failed = state({ error: "didn't start: Claude is logged out" });
-    assert.match(failed.text, /didn't start: Claude is logged out/);
+    assert.equal(failed.text, "Didn't start: Claude is logged out");
     assert.equal(failed.waiting, false);
   });
   it("steps aside once the PA has put something on that card, but not for older or other work", () => {
@@ -45,6 +46,12 @@ describe("where a prompt is", () => {
     assert.equal(state(posted, [row({ status: "working" })]).waiting, true); // the result is still to come
     for (const other of [{ created_at: ago(60) }, { task_id: "u" }, { agent: "Claude" }]) assert.equal(state(posted, [row(other)]).taken, false);
   });
+  it("a session other than the PA signs as its channel", () => {
+    const posted = { claimed_at: ago(8), posted_at: ago(7), channel: "bistrup" };
+    const row = (agent) => ({ agent, task_id: "t", created_at: ago(1), status: "applied" });
+    assert.equal(state(posted, [row("#bistrup")]).text, "#bistrup took it");
+    assert.equal(state(posted, [row("PA")]).taken, false);
+  });
   it("stops looking after half an hour", () => {
     assert.equal(state({ created_at: ago(3600), claimed_at: ago(3599), posted_at: ago(3598) }).waiting, false);
   });
@@ -52,7 +59,7 @@ describe("where a prompt is", () => {
     const { askOnCards } = block("ask helpers", "askOnCards");
     const asks = [{ id: "new", task_id: "t", created_at: ago(5) }, { id: "old", task_id: "t", created_at: ago(50), error: "didn't start: x" }, { id: "ancient", task_id: "u", created_at: ago(90000) }];
     assert.deepEqual(Object.keys(askOnCards(asks, [], NOW)), ["t"]);
-    assert.equal(askOnCards(asks, [], NOW).t.label, "On its way to your PA");
+    assert.equal(askOnCards(asks, [], NOW).t.label, "On its way to Discord");
   });
 });
 
@@ -74,6 +81,12 @@ describe("sending it", () => {
   it("two cards sending at once each keep their own id", () => {
     assert.match(send(), /const attempt = askTries\[id\] = tryId\(askTries\[id\]/);
     assert.match(send(), /p_id: attempt\.id/);
+  });
+  it("the button says Discord, and the link names the channel", () => {
+    assert.match(html, /id="edit-ask-send" disabled>Send to Discord</);
+    assert.match(fn("function showSheetAsks("), /Open in #\$\{escHtml\(a\.channel \?\? 'pa'\)\}/);
+    assert.match(fn("async function fetchAsks("), /,channel/);
+    assert.doesNotMatch(html, /your PA/);
   });
   it("a prompt that never started can be used again", () => {
     assert.match(fn("function showSheetAsks("), /didn't start[\s\S]*data-again/);

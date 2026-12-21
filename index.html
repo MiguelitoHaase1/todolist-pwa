@@ -898,8 +898,8 @@
     </div>
     <div class="field" id="edit-ask-field">
       <label for="edit-ask">Do it now</label>
-      <textarea id="edit-ask" maxlength="1500" rows="2" placeholder="What should your PA do with this?"></textarea>
-      <div class="ask-send"><span id="edit-ask-note"></span><button type="button" class="header-btn primary" id="edit-ask-send" disabled>Send to PA</button></div>
+      <textarea id="edit-ask" maxlength="1500" rows="2" placeholder="What should be done with this?"></textarea>
+      <div class="ask-send"><span id="edit-ask-note"></span><button type="button" class="header-btn primary" id="edit-ask-send" disabled>Send to Discord</button></div>
       <div id="edit-asks"></div>
     </div>
     <div class="field">
@@ -2327,7 +2327,7 @@
     if (!editingId) return '';
     const task = tasks.find(t => t.id === editingId);
     if (!task) { // done, dropped or taken off the board
-      if (askDrafts[editingId]?.trim()) return 'This task just left the board. Send what you wrote to your PA now, Save doesn\'t keep that.';
+      if (askDrafts[editingId]?.trim()) return 'This task just left the board. Send what you wrote now, Save doesn\'t keep that.';
       if (Object.keys(sheetEdits(sheetOpened, readSheet())).length) return 'This task just left the board. Save still keeps what you wrote.';
       closeSheet();
       return 'This task just left the board.';
@@ -2793,7 +2793,7 @@
     const task = tasks.find(t => t.id === editingId) ?? sheetTask;
     const updates = sheetEdits(sheetOpened, readSheet());
 
-    const unsent = askDrafts[task.id]?.trim() ? ' What you wrote to your PA isn\'t sent yet.' : '';
+    const unsent = askDrafts[task.id]?.trim() ? ' What you wrote for Discord isn\'t sent yet.' : '';
 
     closeSheet();
     const saved = saveEdits(task, updates);
@@ -2823,28 +2823,31 @@
     if ('sort_order' in updates && tasks.includes(task)) await pinLanding(task);
   }
 
-  // ── Do it now (108d608b) ────────────────────────────────────────────────
-  // What he types goes to #pa on Discord, where his PA starts on it at once.
-  // ask_pa() only takes it from him; a program on the Mac mini does the posting.
-  // The PA answers on the card, through the same rows as every other agent.
+  // ── Do it now (108d608b), Send to Discord (87f97101) ───────────────────
+  // What he types goes to Discord. ask_pa() only takes it from him; a program on
+  // the Mac mini lets a router pick the channel (#pa when it can't) and posts it.
+  // That session answers on the card, through the same rows as every other agent:
+  // the PA signs as "PA", any other session as its channel, like "#research".
 
   // --- ask helpers ---
-  /** Where a prompt is. Taken: the PA put something on the card since, and that says more. */
+  /** Where a prompt is. Taken: the session it went to put something on the card since, and that says more. */
   function askState(ask, actions, now) {
     const sent = new Date(ask.created_at);
     const minutes = (now - sent) / 60000;
-    const answers = actions.filter(a => a.agent === 'PA' && a.task_id === ask.task_id && new Date(a.created_at) > sent);
+    const where = `#${ask.channel ?? 'pa'}`; // rows from before 2026-12-21 have no channel: they went to #pa
+    const agent = where === '#pa' ? 'PA' : where;
+    const answers = actions.filter(a => a.agent === agent && a.task_id === ask.task_id && new Date(a.created_at) > sent);
     const taken = answers.length > 0;
-    const text = ask.error ? `Your PA ${ask.error}`
-      : taken ? 'Your PA took it'
-      : ask.posted_at ? (minutes < 10 ? 'With your PA' : 'No sign from your PA yet. Look in #pa')
-      : minutes < 1 ? 'On its way to your PA'
-      : ask.claimed_at ? 'May have started. Look in #pa' : 'Waiting for the Mac mini. Is it on?';
+    const text = ask.error ? ask.error[0].toUpperCase() + ask.error.slice(1)
+      : taken ? `${agent} took it`
+      : ask.posted_at ? (minutes < 10 ? `With ${where}` : `No sign from ${where} yet. Look there`)
+      : minutes < 1 ? 'On its way to Discord'
+      : ask.claimed_at ? 'May have started. Look in Discord' : 'Waiting for the Mac mini. Is it on?';
     const waiting = !ask.error && minutes < 30 && (!taken || answers.some(a => a.status === 'working'));
     return { text, taken, waiting };
   }
 
-  /** Task id → what its card says about his latest prompt, until the PA has something there itself. */
+  /** Task id → what its card says about his latest prompt, until its session has something there itself. */
   function askOnCards(asks, actions, now) {
     const cards = {};
     for (const ask of [...asks].sort((x, y) => new Date(y.created_at) - new Date(x.created_at))) {
@@ -2870,7 +2873,7 @@
   async function fetchAsks() {
     if (!SB_URL || !SB_KEY) return asks;
     try {
-      const res = await sbFetch(`${SB_URL}/rest/v1/task_asks?select=id,task_id,words,created_at,claimed_at,posted_at,link,error&order=created_at.desc&limit=50`, { headers: sbHeaders() });
+      const res = await sbFetch(`${SB_URL}/rest/v1/task_asks?select=id,task_id,words,created_at,claimed_at,posted_at,link,error,channel&order=created_at.desc&limit=50`, { headers: sbHeaders() });
       if (!res.ok) throw new Error(`Asks failed: ${res.status}`);
       return await res.json();
     } catch (err) { console.error(err); return null; }
@@ -2881,12 +2884,12 @@
     document.getElementById('edit-asks').innerHTML = asks.filter(a => a.task_id === editingId).slice(0, 3).map(a => `
       <div class="ask-line">
         <div class="ask-words${a.error ? ' is-full' : ''}">${escHtml(a.words)}</div>
-        <div class="act-meta">${escHtml(askState(a, actions, now).text)} · ${timeAgo(a.created_at, now)}${webLinks([{ url: a.link }]).map(l => ` · <a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">Open in #pa</a>`).join('')}</div>
+        <div class="act-meta">${escHtml(askState(a, actions, now).text)} · ${timeAgo(a.created_at, now)}${webLinks([{ url: a.link }]).map(l => ` · <a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">Open in #${escHtml(a.channel ?? 'pa')}</a>`).join('')}</div>
         ${a.error?.startsWith("didn't start") ? `<button type="button" class="header-btn" data-again="${escHtml(a.id)}">Use these words again</button>` : ''}
       </div>`).join('');
   }
 
-  const ASK_NOTE = 'It reads this card and starts right away.';
+  const ASK_NOTE = 'A router picks the channel. That session reads this card and starts right away.';
   function readyToSend(note = ASK_NOTE) {
     document.getElementById('edit-ask-send').disabled = sending.has(editingId) || !document.getElementById('edit-ask').value.trim();
     document.getElementById('edit-ask-note').textContent = note;
@@ -2901,7 +2904,7 @@
     sending.add(id);
     readyToSend('Sending…');
     try {
-      // The PA reads the card from the database, so what he just typed there goes first.
+      // The session reads the card from the database, so what he just typed there goes first.
       const task = tasks.find(t => t.id === id) ?? sheetTask;
       const form = readSheet();
       const edits = sheetEdits(sheetOpened, form);
@@ -2917,7 +2920,7 @@
       console.error(err);
       sending.delete(id);
       if (editingId === id) readyToSend(problem ?? `Not sent: ${err.message}`);
-      else toast(escHtml(`Your PA didn't get it: ${err.message}`));
+      else toast(escHtml(`Discord didn't get it: ${err.message}`));
       return;
     }
     sending.delete(id);
@@ -2932,11 +2935,11 @@
     }
     sortOutCards();
     buildBoard();
-    toast('<span class="toast-action">Sent to your PA.</span> The result lands on this card.');
+    toast('<span class="toast-action">Sent to Discord.</span> The result lands on this card.');
     watchAsks();
   }
 
-  /** While his PA is busy, look now and then, so the result shows up by itself. */
+  /** While a session is busy on it, look now and then, so the result shows up by itself. */
   function watchAsks() {
     clearTimeout(askTimer);
     if (!SB_URL || !asks.some(a => askState(a, actions, new Date()).waiting)) return;
