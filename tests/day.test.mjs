@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf-8");
 const js = read("day.js"), html = read("index.html"), css = read("day.css");
 const block = js.slice(js.indexOf("// --- day rules ---"), js.indexOf("// --- end day rules ---"));
-const { dayFromTasks, current, unexplained, timeline, esc } = new Function(`${block}; return { dayFromTasks, current, unexplained, timeline, esc };`)();
+const { dayFromTasks, current, unexplained, timeline, esc, planDay } = new Function(`${block}; return { dayFromTasks, current, unexplained, timeline, esc, planDay };`)();
 
 const task = (id, over = {}) => ({ id, title: id, status: "open", due_date: "2026-12-23", priority: 2, ...over });
 const slot = { start: "10:00", end: "11:00", options: ["a", "b"].map((task_id) => ({ task_id, title: task_id, due: "2026-12-23" })) };
@@ -40,6 +40,15 @@ it("without a plan it takes the top of today's column: next first, then P", () =
   const got = dayFromTasks([task("p3", { priority: 3 }), task("p1", { priority: 1 }), task("next", { priority: 4, is_next: true }), task("later", { due_date: "2026-12-30", priority: 0 })], "2026-12-23");
   assert.deepEqual(got[0].options.map((o) => o.task_id), ["next", "p1", "p3"]);
   assert.deepEqual(dayFromTasks([], "2026-12-23"), []);
+});
+
+it("shows tomorrow's plan in the evening, but never instead of today's", () => {
+  const a = { date: "2026-12-22", planned_at: "x" }, b = { date: "2026-12-23", planned_at: "x" };
+  const day = (days) => planDay(days, "2026-12-22", "2026-12-23");
+  assert.equal(day([b, a]), a);
+  assert.equal(day([b]), b);
+  assert.equal(day([{ ...a, planned_at: null }, b]), b); // a recap alone is no plan
+  assert.equal(day([]), null);
 });
 
 it("puts calendar and suggestions in one line of time", () => {

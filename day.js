@@ -12,7 +12,7 @@
 const Day = (() => {
   // --- day rules ---
   const REASONS = [
-    { key: 'tomorrow', label: 'Move to tomorrow', said: 'Not today, moved to tomorrow' },
+    { key: 'tomorrow', label: 'Move to tomorrow', said: 'Not that day, moved a day later' },
     { key: 'time', label: 'Wrong time', said: 'Wrong time of day' },
     { key: 'minor', label: 'Not important', said: 'Not important enough' },
     { key: 'done', label: 'Already done', said: 'Already done' },
@@ -49,6 +49,10 @@ const Day = (() => {
       .sort((a, b) => a.answered_at < b.answered_at ? 1 : -1)[0] ?? null;
   }
 
+  /** Which day the Plan tab shows: today, or tomorrow once that is planned and today isn't. */
+  const planDay = (days, today, tomorrow) =>
+    [today, tomorrow].map(d => days.find(x => x.date === d && x.planned_at)).find(Boolean) ?? null;
+
   /** Calendar and suggestions in one line of time. */
   function timeline(day) {
     return [...day.events.map(e => ({ ...e, type: e.kind })), ...day.slots.filter(s => s.start).map(s => ({ ...s, type: 'slot' }))]
@@ -60,11 +64,12 @@ const Day = (() => {
 
   let app = null; // what the board lends: fetching, saving, toast
   let tab = 'plan';
-  let state = null; // { today, day, answers, tasks, lessons, score }
+  let state = null; // { today, planDate, day (today's recap), plan, answers, saidYes, tasks, lessons, score }
   let failed = false;
   const root = () => document.getElementById('day');
   const now = () => new Date();
   const localDate = d => d.toLocaleDateString('sv-SE');
+  const dayAfter = date => { const d = new Date(`${date}T12:00:00`); d.setDate(d.getDate() + 1); return localDate(d); };
   const clock = d => d.toTimeString().slice(0, 5);
 
   async function rows(path, options) {
@@ -82,21 +87,24 @@ const Day = (() => {
   }
 
   async function load() {
-    const today = localDate(now());
+    const today = localDate(now()), tomorrow = dayAfter(today);
     const midnight = new Date(`${today}T00:00:00`).toISOString();
     const monthAgo = localDate(new Date(Date.now() - 30 * 86400_000));
     try {
-      const [[day], answers, tasks, lessons] = await Promise.all([
-        rows(`brew_days?select=*&date=eq.${today}`),
+      const [days, answers, tasks, lessons] = await Promise.all([
+        rows(`brew_days?select=*&date=in.(${today},${tomorrow})`),
         rows(`brew_answers?select=*&date=gte.${monthAgo}`),
         rows(`tasks?select=id,title,priority,due_date,status,is_next,sort_order,completed_at&or=(status.eq.open,completed_at.gte.${midnight})&order=priority.asc`),
         rows('agent_lessons?select=*&scope=eq.brew&status=neq.dropped&order=created_at.desc'),
       ]);
-      const planned = !!day?.planned_at;
+      const planned = planDay(days, today, tomorrow);
+      const planDate = planned?.date ?? today;
       state = {
-        today, tasks, lessons, planned,
-        day: { events: [], recap_note: null, tomorrow_note: null, ...day, slots: planned ? day.slots : dayFromTasks(tasks, today) },
-        answers: Object.fromEntries(answers.filter(a => a.date === today).map(a => [a.task_id, a])),
+        today, planDate, tasks, lessons, planned: !!planned,
+        day: { recap_note: null, tomorrow_note: null, ...days.find(d => d.date === today) },
+        plan: planned ?? { events: [], slots: dayFromTasks(tasks, today) },
+        saidYes: new Set(answers.filter(a => a.date === today && a.answer === 'yes').map(a => a.task_id)),
+        answers: Object.fromEntries(answers.filter(a => a.date === planDate).map(a => [a.task_id, a])),
         score: { yes: answers.filter(a => a.answer === 'yes').length, all: answers.length },
       };
       failed = false;
@@ -105,11 +113,13 @@ const Day = (() => {
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
+  const ahead = () => state.planDate > state.today; // looking at tomorrow already
+
   function slotHtml(slot, i) {
     const at = current(slot, state.answers, state.tasks);
     const why = unexplained(slot, state.answers);
     const asked = why ? `<div class="day-asked">Skipped “${esc(why.title)}”. Why?
-      <div class="day-acts">${REASONS.map(r => `<button data-why="${r.key}" data-task="${why.task_id}">${r.label}</button>`).join('')}</div></div>` : '';
+      <div class="day-acts">${REASONS.map(r => `<button data-why="${r.key}" data-task="${why.task_id}">${r.key === 'tomorrow' && ahead() ? 'Move a day later' : r.label}</button>`).join('')}</div></div>` : '';
     if (!at) return { cls: 'is-suggested', html: `${asked}<div class="day-note">Nothing more to suggest here. The time is yours.</div>` };
     const { option, task, state: is } = at;
     const tag = { ask: 'Suggestion', yes: 'You said yes', done: 'Done' }[is];
@@ -128,10 +138,10 @@ const Day = (() => {
   }
 
   function rowHtml(item) {
-    const past = item.end <= clock(now()) ? ' is-past' : '';
+    const past = !ahead() && item.end <= clock(now()) ? ' is-past' : '';
     if (item.type === 'slot') {
       if (item.main) return ''; // it has the top of the page
-      const { cls, html } = slotHtml(item, state.day.slots.findIndex(s => s.start === item.start));
+      const { cls, html } = slotHtml(item, state.plan.slots.findIndex(s => s.start === item.start));
       return `<div class="day-row ${cls}${past}"><time>${item.start}</time><div class="day-box">${html}</div></div>`;
     }
     const link = item.link ? `<a href="${esc(item.link)}" target="_blank" rel="noopener">Join</a>` : '';
@@ -149,21 +159,21 @@ const Day = (() => {
   }
 
   function planHtml() {
-    const { day, planned } = state;
-    const mainAt = day.slots.findIndex(s => s.main);
-    const main = mainAt < 0 ? null : slotHtml(day.slots[mainAt], mainAt);
-    const line = timeline(day).map(rowHtml).join('');
-    return `${main ? `<p class="day-tag" style="margin-bottom:8px">Most important today</p><div class="${main.cls}"><div class="day-box day-main">${main.html}</div></div>`
-        : '<p class="day-note">Nothing on your list has to happen today.</p>'}
-      ${line ? `<h2>Your day</h2>${line}` : ''}
+    const { plan, planned } = state;
+    const mainAt = plan.slots.findIndex(s => s.main);
+    const main = mainAt < 0 ? null : slotHtml(plan.slots[mainAt], mainAt);
+    const line = timeline(plan).map(rowHtml).join('');
+    return `${main ? `<p class="day-tag" style="margin-bottom:8px">Most important ${ahead() ? 'tomorrow' : 'today'}</p><div class="${main.cls}"><div class="day-box day-main">${main.html}</div></div>`
+        : `<p class="day-note">Nothing on your list has to happen ${ahead() ? 'tomorrow' : 'today'}.</p>`}
+      ${line ? `<h2>${ahead() ? 'Your day tomorrow' : 'Your day'}</h2>${line}` : ''}
       ${planned ? '' : '<p class="day-note" style="margin-top:20px">No plan was made for today, so this is the top of your board. Your calendar isn’t in it.</p>'}
       ${lessonsHtml()}`;
   }
 
   function recapHtml() {
-    const { day, tasks, today, answers } = state;
+    const { day, tasks, today, saidYes } = state;
     const done = tasks.filter(t => t.status === 'done');
-    const open = tasks.filter(t => t.status === 'open' && answers[t.id]?.answer === 'yes' && t.due_date <= today);
+    const open = tasks.filter(t => t.status === 'open' && saidYes.has(t.id) && t.due_date <= today);
     return `<h2 style="margin-top:0">Done today</h2>
       ${done.length ? `<ul class="day-list">${done.map(t => `<li>${esc(t.title)}</li>`).join('')}</ul>` : '<p class="day-note">Nothing ticked off yet.</p>'}
       ${open.length ? `<h2>You said yes, still open</h2><ul class="day-list">${open.map(t => `<li>${esc(t.title)}<div class="day-acts"><button data-done="${t.id}">Done</button><button data-tomorrow="${t.id}">Move to tomorrow</button></div></li>`).join('')}</ul>` : ''}
@@ -178,7 +188,7 @@ const Day = (() => {
     // A redraw must not eat what he is writing.
     const typed = ['day-recap', 'day-tomorrow'].map(id => document.getElementById(id)?.value);
     const head = `<div class="day-tabs" role="tablist"><button role="tab" data-tab="plan" aria-selected="${tab === 'plan'}">Plan</button><button role="tab" data-tab="recap" aria-selected="${tab === 'recap'}">Recap</button>
-      <time>${now().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</time></div>`;
+      <time>${(tab === 'plan' && state ? new Date(`${state.planDate}T12:00:00`) : now()).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</time></div>`;
     const body = state ? (tab === 'plan' ? planHtml() : recapHtml())
       : failed ? '<p class="day-note">Couldn’t load your day. Tap ↻ to try again.</p>' : '<p class="day-note">Loading…</p>';
     root().innerHTML = `<div class="day-in">${head}${body}</div>`;
@@ -189,14 +199,15 @@ const Day = (() => {
   async function answer(slot, value) {
     const { option, task } = current(slot, state.answers, state.tasks);
     const before = state.answers[task.id];
-    const row = { date: state.today, task_id: task.id, title: task.title, start: slot.start ?? null, answer: value, reason: null, answered_at: now().toISOString() };
+    const row = { date: state.planDate, task_id: task.id, title: task.title, start: slot.start ?? null, answer: value, reason: null, answered_at: now().toISOString() };
     await upsert('brew_answers', 'date,task_id', row);
     state.answers[task.id] = row;
+    if (!ahead()) state.saidYes[value === 'yes' ? 'add' : 'delete'](task.id);
     draw();
     if (value === 'yes') return;
     app.toast('Skipped.', async () => {
       if (before) { await upsert('brew_answers', 'date,task_id', before); state.answers[task.id] = before; }
-      else { await rows(`brew_answers?date=eq.${state.today}&task_id=eq.${task.id}`, { method: 'DELETE' }); delete state.answers[task.id]; }
+      else { await rows(`brew_answers?date=eq.${state.planDate}&task_id=eq.${task.id}`, { method: 'DELETE' }); delete state.answers[task.id]; }
       draw();
     });
   }
@@ -212,14 +223,14 @@ const Day = (() => {
     app.toast(said, async () => { await app.patchTask(id, before); Object.assign(task, before); draw(); });
   }
   const finish = id => change(id, { status: 'done' }, 'status_changed', '✓ Done');
-  const postpone = id => change(id, { due_date: localDate(new Date(Date.now() + 86400_000)), sort_order: null }, 'deferred', 'Moved to tomorrow');
+  const postpone = (id, from = state.today) => change(id, { due_date: dayAfter(from), sort_order: null }, 'deferred', from > state.today ? 'Moved a day later' : 'Moved to tomorrow');
 
   async function explain(id, key) {
     const { said } = REASONS.find(r => r.key === key);
     const row = { ...state.answers[id], reason: said };
     await upsert('brew_answers', 'date,task_id', row);
     state.answers[id] = row;
-    if (key === 'tomorrow') return postpone(id);
+    if (key === 'tomorrow') return postpone(id, state.planDate);
     if (key === 'done') return finish(id);
     draw();
     app.toast('Got it. The next plan knows.');
@@ -246,8 +257,8 @@ const Day = (() => {
     if (!btn) return;
     const d = btn.dataset;
     if (d.tab) { tab = d.tab; draw(); root().scrollTop = 0; return; }
-    const job = d.yes ? () => answer(state.day.slots[d.yes], 'yes')
-      : d.no ? () => answer(state.day.slots[d.no], 'no')
+    const job = d.yes ? () => answer(state.plan.slots[d.yes], 'yes')
+      : d.no ? () => answer(state.plan.slots[d.no], 'no')
       : d.why ? () => explain(d.task, d.why)
       : d.done ? () => finish(d.done)
       : d.tomorrow ? () => postpone(d.tomorrow)
