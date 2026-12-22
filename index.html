@@ -185,6 +185,9 @@
     .ask-send button { min-height: 44px; padding: 6px 16px; flex: none; }
     .ask-send button:disabled { opacity: 0.4; cursor: default; }
     #edit-ask-note { color: var(--text-secondary); font-size: 14px; line-height: 1.35; }
+    .ask-continue { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .ask-continue button { min-height: 44px; padding: 6px 14px; }
+    .ask-continue button:disabled { opacity: 0.4; cursor: default; }
     .ask-line { margin-top: 10px; padding: 6px 10px; border-left: 2px solid var(--border-medium); background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
     .ask-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
     .ask-words.is-full { display: block; white-space: pre-wrap; }
@@ -900,6 +903,7 @@
       <label for="edit-ask">Do it now</label>
       <textarea id="edit-ask" maxlength="1500" rows="2" placeholder="What should be done with this?"></textarea>
       <div class="ask-send"><span id="edit-ask-note"></span><button type="button" class="header-btn primary" id="edit-ask-send" disabled>Send to Discord</button></div>
+      <div class="ask-continue" id="edit-continue" hidden></div>
       <div id="edit-asks"></div>
     </div>
     <div class="field">
@@ -2862,6 +2866,18 @@
   function tryId(last, words, newId) {
     return last?.words === words ? last : { words, id: newId() };
   }
+  /** What Continue says when he typed nothing (34eaae94). The session reads the card and its doc, then waits for him. */
+  const CONTINUE_WORDS = 'Continue this card with me. Read the card, its notes and its doc, tell me in three lines where it stands, then wait for my next step.';
+
+  /** The channels whose agents worked on this card, newest first: where Continue can take him. The PA signs as "PA". */
+  function continueChannels(actions, taskId) {
+    const names = [];
+    for (const a of actions.filter(a => a.task_id === taskId).sort((x, y) => new Date(y.created_at) - new Date(x.created_at))) {
+      const name = a.agent === 'PA' ? 'pa' : /^#[a-z0-9-]{1,40}$/.test(a.agent ?? '') ? a.agent.slice(1) : null;
+      if (name && !names.includes(name)) names.push(name);
+    }
+    return names.slice(0, 3);
+  }
   // --- end ask helpers ---
 
   let asks = [];        // the latest prompts, newest first
@@ -2881,6 +2897,10 @@
 
   function showSheetAsks() {
     const now = new Date();
+    const back = document.getElementById('edit-continue');
+    const channels = editingId ? continueChannels(actions, editingId) : [];
+    back.hidden = channels.length === 0;
+    back.innerHTML = channels.map(c => `<button type="button" class="header-btn" data-continue="${escHtml(c)}"${sending.has(editingId) ? ' disabled' : ''}>Continue in #${escHtml(c)}</button>`).join('');
     document.getElementById('edit-asks').innerHTML = asks.filter(a => a.task_id === editingId).slice(0, 3).map(a => `
       <div class="ask-line">
         <div class="ask-words${a.error ? ' is-full' : ''}">${escHtml(a.words)}</div>
@@ -2892,12 +2912,14 @@
   const ASK_NOTE = 'A router picks the channel. That session reads this card and starts right away.';
   function readyToSend(note = ASK_NOTE) {
     document.getElementById('edit-ask-send').disabled = sending.has(editingId) || !document.getElementById('edit-ask').value.trim();
+    for (const b of document.querySelectorAll('#edit-continue button')) b.disabled = sending.has(editingId); // no double taps
     document.getElementById('edit-ask-note').textContent = note;
   }
 
-  async function sendAsk() {
+  /** channel: Continue names it, so the router is skipped. Without words of his, Continue says CONTINUE_WORDS. */
+  async function sendAsk(channel = null) {
     const id = editingId;
-    const words = document.getElementById('edit-ask').value.trim();
+    const words = document.getElementById('edit-ask').value.trim() || (channel ? CONTINUE_WORDS : '');
     if (!id || !words || sending.has(id)) return;
     const attempt = askTries[id] = tryId(askTries[id], words, () => crypto.randomUUID());
     let problem = 'Your changes to the card didn\'t save, so nothing was sent. Try again.';
@@ -2913,8 +2935,8 @@
         if (editingId === id) sheetOpened = { ...sheetOpened, ...form };
       }
       problem = null;
-      const ask = SB_URL ? await sbRpc('ask_pa', { p_id: attempt.id, p_task_id: id, p_words: words })
-        : { id: attempt.id, task_id: id, words, created_at: new Date().toISOString() };
+      const ask = SB_URL ? await sbRpc('ask_pa', { p_id: attempt.id, p_task_id: id, p_words: words, ...(channel ? { p_channel: channel } : {}) })
+        : { id: attempt.id, task_id: id, words, channel, created_at: new Date().toISOString() };
       asks = [ask, ...asks.filter(a => a.id !== ask.id)];
     } catch (err) {
       console.error(err);
@@ -2935,7 +2957,8 @@
     }
     sortOutCards();
     buildBoard();
-    toast('<span class="toast-action">Sent to Discord.</span> The result lands on this card.');
+    toast(channel ? `<span class="toast-action">Sent to #${escHtml(channel)}.</span> It picks up from this card and waits for you there.`
+      : '<span class="toast-action">Sent to Discord.</span> The result lands on this card.');
     watchAsks();
   }
 
@@ -2962,7 +2985,11 @@
   document.getElementById('edit-ask').addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAsk(); }
   });
-  document.getElementById('edit-ask-send').addEventListener('click', sendAsk);
+  document.getElementById('edit-ask-send').addEventListener('click', () => sendAsk());
+  document.getElementById('edit-continue').addEventListener('click', e => {
+    const channel = e.target.closest('[data-continue]')?.dataset.continue;
+    if (channel) sendAsk(channel);
+  });
   document.getElementById('edit-asks').addEventListener('click', e => {
     const again = asks.find(a => a.id === e.target.closest('[data-again]')?.dataset.again);
     if (!again) return;
