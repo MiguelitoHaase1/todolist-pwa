@@ -125,7 +125,7 @@ describe("in the board", () => {
     const nav = html.slice(html.indexOf('id="modes"'), html.indexOf("</nav>"));
     assert.deepEqual([...nav.matchAll(/data-mode="(\w+)"[^>]*>.*?<\/svg>(\w+)</g)].map(m => [m[1], m[2]]), [["board", "Kanban"], ["plan", "Agenda"], ["recap", "Recap"]]);
     assert.match(html, /MODES = \['board', 'plan', 'recap'\]/);
-    assert.match(css, /grid-template-columns: 1\.6fr 1fr 1fr/);
+    assert.doesNotMatch(css, /\.modes \[data-mode/); // same size and font for all three, he found the big one ugly
     assert.doesNotMatch(css, /#top-bar h1[^{]*svg \{ display: none/);
     assert.equal(JSON.parse(read("manifest.json")).start_url, "/"); // the app opens on Kanban
   });
