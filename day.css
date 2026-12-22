@@ -28,6 +28,7 @@
 
 .day-main { padding: 16px 18px 18px; margin-bottom: 8px; }
 .day-main .day-title { font-size: 28px; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; margin: 6px 0 8px; }
+.day-then { margin: 14px 0 20px; }
 .day-why { color: var(--text-secondary); font-size: 16px; line-height: 1.4; margin-top: 2px; }
 .day-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .day-acts button, .day-in .day-btn { min-height: 44px; padding: 8px 16px; font: 16px var(--serif); background: var(--surface); color: var(--text); border: 1px solid var(--border-medium); cursor: pointer; }
@@ -57,19 +58,33 @@
 .day-working::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 9px; background: var(--text); animation: day-pulse 1.2s ease-in-out infinite alternate; }
 @keyframes day-pulse { to { opacity: 0.15; } }
 
-/* ── Plan | Recap | Board ────────────────────────────────────────────────
-   Three sections of one app. The names sit still and the line under them
-   slides. A card that is on both sides travels: from its column to its hour. */
-.modes { display: flex; gap: 20px; }
-.modes button { position: relative; background: none; border: 0; padding: 0; height: 44px; font: 500 20px/1 var(--serif); letter-spacing: -0.01em; color: var(--text-muted); cursor: pointer; }
-@media (max-width: 460px) { #top-bar h1:has(.modes:not([hidden])) svg { display: none; } .modes { gap: 16px; } } /* three names and three buttons need the room */
+/* ── Kanban | Agenda | Recap ──────────────────────────────────────────────
+   Three views of one app. Kanban is the main one: first, widest, largest.
+   On the phone they sit at the bottom, under his thumb, so the logo keeps its
+   place at top left (43de7ca4). The line slides, and a card that is on both
+   sides travels: from its column to its hour. */
+.modes { display: flex; gap: 20px; align-items: center; margin-left: 8px; }
+.modes button { position: relative; background: none; border: 0; padding: 0; height: 44px; font: 500 18px/1 var(--serif); letter-spacing: -0.01em; color: var(--text-muted); cursor: pointer; }
+.modes [data-mode="board"] { font-size: 24px; }
+.modes svg { display: none; width: 20px; height: 20px; }
 .modes button[aria-current="page"] { color: var(--text); }
-.modes button[aria-current="page"]::after { content: ''; position: absolute; left: 0; right: 0; bottom: 5px; height: 2px; background: var(--text); }
+.modes button[aria-current="page"]::after { content: ''; position: absolute; left: 0; right: 0; bottom: 4px; height: 2px; background: var(--text); }
+@media (max-width: 700px) {
+  body:has(.modes:not([hidden])) { --tabs: calc(58px + env(safe-area-inset-bottom)); --foot: 0px; }
+  body { padding-bottom: var(--tabs); }
+  .modes:not([hidden]) { position: fixed; left: 0; right: 0; bottom: 0; height: var(--tabs); margin: 0; padding-bottom: env(safe-area-inset-bottom); display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 0; background: var(--bg); border-top: 1px solid var(--border); }
+  .modes button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%; font-size: 15px; font-weight: 400; -webkit-tap-highlight-color: transparent; }
+  .modes [data-mode="board"] { flex-direction: row; gap: 10px; font-size: 22px; font-weight: 500; border-right: 1px solid var(--border); }
+  .modes svg { display: block; }
+  .modes [data-mode="board"] svg { width: 24px; height: 24px; }
+  .modes button[aria-current="page"]::after { top: -1px; bottom: auto; height: 3px; }
+}
+.is-flipping .modes { view-transition-name: mode-bar; }
 .is-flipping .modes button[aria-current="page"]::after { view-transition-name: mode-line; }
 .is-flipping #top-bar { view-transition-name: top-bar; }
 .is-flipping #day, .is-flipping #board { view-transition-name: page; }
 ::view-transition-group(*) { animation-duration: 0.36s; animation-timing-function: cubic-bezier(0.3, 0.8, 0.3, 1); }
-::view-transition-group(top-bar) { z-index: 1; }
+::view-transition-group(top-bar), ::view-transition-group(mode-bar) { z-index: 1; }
 ::view-transition-group(mode-line) { z-index: 2; }
 ::view-transition-old(page), ::view-transition-new(page) { height: 100%; object-fit: none; object-position: top left; }
 ::view-transition-old(page) { animation: page-out 0.16s ease both; }

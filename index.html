@@ -42,6 +42,8 @@
       --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
       --col-width: min(300px, 85vw);
       --bar-height: calc(61px + env(safe-area-inset-top));
+      --tabs: 0px;                /* the bar at the bottom of the phone, see day.css */
+      --foot: env(safe-area-inset-bottom);
     }
 
     body {
@@ -465,7 +467,7 @@
     /* ── Toast ──────────────────────────────── */
     #status {
       position: fixed;
-      bottom: 24px;
+      bottom: calc(24px + var(--tabs));
       left: 50%;
       transform: translateX(-50%) translateY(8px);
       background: var(--surface);
@@ -837,7 +839,7 @@
     .btn-drop, .btn-expand, .btn-preview, .add-task-trigger, .add-task-form .add-btn, .add-task-form .add-priority,
     .act-meta, .act-links a, .inbox-list h3, .work-chip, .bell-count, .file-size, .done-note-undo, #status { font-family: var(--mono); font-weight: 400; }
     .header-btn.primary { font-weight: 500; }
-    #top-bar h1 svg { height: 32px; width: auto; display: block; }
+    #top-bar h1 > svg { height: 32px; width: auto; display: block; }
     :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   </style>
   <link rel="stylesheet" href="/day.css" />
@@ -849,7 +851,11 @@
 
 <header id="top-bar">
   <h1><svg viewBox="-82 24 159 144" aria-hidden="true"><g transform="rotate(35)"><path fill="#161F36" d="M48 48h42v42H48zM48 96h42v42H48zM0 96h42v42H0z"/><path fill="#BB452F" d="M48 0h42v42H48z"/></g></svg><span id="app-name">Tasks</span>
-    <nav class="modes" id="modes" aria-label="View" hidden><button data-mode="plan">Plan</button><button data-mode="recap">Recap</button><button data-mode="board">Board</button></nav></h1>
+    <nav class="modes" id="modes" aria-label="View" hidden>
+      <button data-mode="board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 4h5v16H3zM10 4h5v10h-5zM17 4h4v13h-4z"/></svg>Kanban</button>
+      <button data-mode="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h3M9 5h12M3 12h3M9 12h12M3 19h3M9 19h12"/></svg>Agenda</button>
+      <button data-mode="recap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>Recap</button>
+    </nav></h1>
   <div class="header-actions">
     <button class="header-btn" id="add-btn" title="New task" aria-label="New task" hidden>+</button>
     <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
@@ -1476,8 +1482,8 @@
 
   // ── State ───────────────────────────────────────────────────────────────
   let tasks = [];
-  // Plan and Recap are the Day view (day.js). /day is the plan: the brew and the widget link there.
-  const MODES = ['plan', 'recap', 'board'];
+  // Agenda ('plan') and Recap are the Day view (day.js). /day is the agenda: the brew and the widget link there.
+  const MODES = ['board', 'plan', 'recap']; // as in the bar: Kanban is the main view
   const PATHS = { plan: '/day', recap: '/recap', board: '/' };
   let mode = MODES.find(m => PATHS[m] === location.pathname) ?? 'board';
   let dayOpen = mode !== 'board';

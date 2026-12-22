@@ -1,5 +1,5 @@
 /* The listen bar (de8f61a1): above every sheet, because it goes on when the card closes. */
-#player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 400; background: var(--text); color: var(--surface); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+#player { position: fixed; left: 0; right: 0; bottom: var(--tabs); z-index: 400; background: var(--text); color: var(--surface); padding: 10px 16px calc(10px + var(--foot)); }
 .player-top { display: flex; align-items: center; gap: 12px; }
 #player-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; }
 .player-row { display: flex; align-items: center; gap: 4px; }
@@ -8,6 +8,6 @@
 #player-bar { flex: 1; min-width: 0; accent-color: var(--marker); height: 44px; margin: 0 4px; }
 #player-time { font: 12px var(--mono); white-space: nowrap; }
 .listen-btn[aria-pressed="true"] { background: var(--marker); }
-body:has(#player:not([hidden])) { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
-body:has(#player:not([hidden])) .modal-overlay, body:has(#player:not([hidden])) #inbox { bottom: calc(118px + env(safe-area-inset-bottom)); }
-body:has(#player:not([hidden])) #status { bottom: calc(134px + env(safe-area-inset-bottom)); }
+body:has(#player:not([hidden])) { padding-bottom: calc(118px + var(--tabs) + var(--foot)); }
+body:has(#player:not([hidden])) .modal-overlay, body:has(#player:not([hidden])) #inbox { bottom: calc(118px + var(--tabs) + var(--foot)); }
+body:has(#player:not([hidden])) #status { bottom: calc(134px + var(--tabs) + var(--foot)); }
