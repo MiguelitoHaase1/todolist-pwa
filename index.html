@@ -840,6 +840,7 @@
     #top-bar h1 svg { height: 32px; width: auto; display: block; }
     :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   </style>
+  <link rel="stylesheet" href="/day.css" />
   <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" integrity="sha384-zbcZAIxlvJtNE3Dp5nxLXdXtXyxwOdnILY1TDPVmKFhl4r4nSUG1r8bcFXGVa4Te" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
 </head>
@@ -848,6 +849,7 @@
 <header id="top-bar">
   <h1><svg viewBox="-82 24 159 144" aria-hidden="true"><g transform="rotate(35)"><path fill="#161F36" d="M48 48h42v42H48zM48 96h42v42H48zM0 96h42v42H0z"/><path fill="#BB452F" d="M48 0h42v42H48z"/></g></svg>Tasks</h1>
   <div class="header-actions">
+    <button class="header-btn" id="day-btn" hidden>Day</button>
     <button class="header-btn" id="add-btn" title="New task" aria-label="New task" hidden>+</button>
     <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10.5 20.5h3"/></svg>
@@ -870,6 +872,9 @@
 </div>
 
 <div id="board"></div>
+
+<!-- Today: the plan and the recap, drawn by day.js (17d9b101) -->
+<main id="day" hidden></main>
 
 <!-- What agents did, suggest and are working on (84430bc4) -->
 <div id="inbox">
@@ -983,6 +988,7 @@
   </div>
 </div>
 
+<script src="/day.js"></script>
 <script>
   // ── Config ──────────────────────────────────────────────────────────────
   const SB_URL = 'https://xwxsrsybllifbivhgojl.supabase.co';
@@ -1152,6 +1158,7 @@
   }
 
   async function startSignIn() {
+    localStorage.setItem('after-sign-in', dayOpen ? '/day' : '/'); // Google always sends him back to the board
     const nonce = crypto.randomUUID() + crypto.randomUUID();
     localStorage.setItem(NONCE_KEY, nonce);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce));
@@ -1168,6 +1175,8 @@
     if (!nonce) { toast('That sign-in was started somewhere else. Tap Sign in again.'); return; }
     try {
       await requestSession('id_token', { provider: 'google', id_token: idToken, nonce });
+      if (localStorage.getItem('after-sign-in') === '/day') setDay(true);
+      localStorage.removeItem('after-sign-in');
     } catch (err) {
       console.error(err);
       toast('Google sign-in didn\'t work. Try again.');
@@ -1186,7 +1195,10 @@
     const shut = gate === 'sign-in' || gate === 'wrong-account';
     document.getElementById('invite').hidden = gate !== 'invite';
     document.getElementById('gate').hidden = !shut;
-    document.getElementById('board').hidden = shut;
+    document.getElementById('board').hidden = shut || dayOpen;
+    document.getElementById('day-btn').hidden = shut;
+    if (shut) Day.show(false);
+    else if (dayOpen && document.getElementById('day').hidden) Day.show(true);
     document.getElementById('add-btn').hidden = shut;
     if (shut) document.getElementById('bell-btn').hidden = true;
     const wrong = gate === 'wrong-account';
@@ -1449,6 +1461,7 @@
 
   // ── State ───────────────────────────────────────────────────────────────
   let tasks = [];
+  let dayOpen = location.pathname === '/day';
   let draggedId = null;
   let editingId = null;
 
@@ -3387,11 +3400,31 @@
   }
 
   document.getElementById('refresh-btn').addEventListener('click', () => loadTasks());
+  document.getElementById('refresh-btn').addEventListener('click', () => { if (dayOpen) Day.load(); });
+
+  // ── Day view (17d9b101) ─────────────────────────────────────────────────
+  function setDay(open) {
+    dayOpen = open;
+    history.replaceState(null, '', (open ? '/day' : '/') + location.search + location.hash);
+    document.getElementById('day-btn').textContent = open ? 'Board' : 'Day';
+  }
+  Day.start({
+    fetch: (path, { prefer, ...options } = {}) => sbFetch(SB_URL + path, { ...options, headers: { ...sbHeaders(), ...(prefer && { Prefer: prefer }) } }),
+    patchTask, emitEvent,
+    toast: (text, undo) => toast(`<span class="toast-action">${escHtml(text)}</span>`, undo && (() => undo().catch(err => { console.error(err); toast('Undo failed. Tap ↻ to see where it stands.'); }))),
+  });
+  document.getElementById('day-btn').textContent = dayOpen ? 'Board' : 'Day';
+  document.getElementById('day-btn').addEventListener('click', () => {
+    setDay(!dayOpen);
+    document.getElementById('board').hidden = dayOpen;
+    Day.show(dayOpen);
+    if (!dayOpen) loadTasks(); // he may have ticked something off in there
+  });
 
   // Agents work while the app is closed, so coming back to it shows their
   // changes. Not while he is in the middle of something.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !isBusy() && Date.now() - loadedAt > 60000) loadTasks({ byItself: true });
+    if (document.visibilityState === 'visible' && !isBusy() && Date.now() - loadedAt > 60000) { loadTasks({ byItself: true }); if (dayOpen) Day.load(); }
   });
 
   // --- add link ---
@@ -3453,7 +3486,7 @@
   }
 
   finishSignIn().then(() => loadTasks()).then(() => {
-    if (!wantsAdd(location.search) || document.getElementById('board').hidden) return; // locked: nothing to add to
+    if (!wantsAdd(location.search) || !document.getElementById('gate').hidden) return; // locked: nothing to add to
     const crm = crmProject(location.search);
     history.replaceState(null, '', withoutAdd(location.pathname + location.search) + location.hash);
     if (crm) return openFromCrm(crm);

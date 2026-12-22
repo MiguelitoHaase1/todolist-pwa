@@ -53,7 +53,7 @@ describe("the CRM link", () => {
 
   it("goes to the CRM's server as him, with no key in the page", () => {
     const { rewrites } = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf-8"));
-    assert.deepEqual(rewrites, [{ source: "/api/crm", destination: "https://excnocqqymvjrdvwdlym.supabase.co/functions/v1/crm-app" }]);
+    assert.equal(rewrites.find((r) => r.source === "/api/crm")?.destination, "https://excnocqqymvjrdvwdlym.supabase.co/functions/v1/crm-app");
     assert.match(html, /sbFetch\('\/api\/crm'/);
     assert.doesNotMatch(html, /sb_secret|service_role/);
   });

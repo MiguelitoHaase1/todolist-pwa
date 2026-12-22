@@ -2,7 +2,14 @@
   "buildCommand": "node build.mjs",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/api/crm", "destination": "https://excnocqqymvjrdvwdlym.supabase.co/functions/v1/crm-app" }
+    {
+      "source": "/api/crm",
+      "destination": "https://excnocqqymvjrdvwdlym.supabase.co/functions/v1/crm-app"
+    },
+    {
+      "source": "/day",
+      "destination": "/index.html"
+    }
   ],
   "git": {
     "deploymentEnabled": false

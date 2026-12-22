@@ -19,7 +19,7 @@ writeFileSync("dist/index.html", injected);
 
 // Copy manifest and static assets
 writeFileSync("dist/manifest.json", readFileSync("manifest.json", "utf-8"));
-for (const f of ["piece-j-tick.svg", "piece-j-tick-192.png", "piece-j-tick-512.png", "piece-j-tick-180.png"]) {
+for (const f of ["day.js", "day.css", "piece-j-tick.svg", "piece-j-tick-192.png", "piece-j-tick-512.png", "piece-j-tick-180.png"]) {
   if (existsSync(f)) { copyFileSync(f, `dist/${f}`); }
 }
 
