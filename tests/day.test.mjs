@@ -17,13 +17,13 @@ const no = (task_id, at, reason = null) => ({ task_id, answer: "no", reason, ans
 
 describe("tapping through a slot", () => {
   const tasks = [task("a"), task("b")];
-  it("asks about the first, then the next, then stops", () => {
+  it("takes the first as right, then the next, then stops", () => {
     assert.equal(current(slot, {}, tasks).option.task_id, "a");
     assert.equal(current(slot, { a: no("a", "1") }, tasks).option.task_id, "b");
     assert.equal(current(slot, { a: no("a", "1"), b: no("b", "2") }, tasks), null);
   });
-  it("keeps what he said yes to, also after he moves it", () => {
-    assert.equal(current(slot, { a: { answer: "yes" } }, [task("a", { due_date: "2026-12-30" })]).state, "yes");
+  it("keeps an earlier yes, also after he moves it", () => {
+    assert.equal(current(slot, { a: { answer: "yes" } }, [task("a", { due_date: "2026-12-30" })]).option.task_id, "a");
   });
   it("skips what he dropped or moved to a later day on the board", () => {
     assert.equal(current(slot, {}, [task("a", { due_date: "2026-12-24" }), task("b")]).option.task_id, "b");
@@ -62,6 +62,15 @@ describe("in the board", () => {
   it("Plan comes first, Recap second, and it always opens on Plan", () => {
     assert.ok(js.indexOf('data-tab="plan"') < js.indexOf('data-tab="recap"'));
     assert.match(js, /let tab = 'plan'/);
+  });
+  it("never asks him to say yes: Done or Something else (22 Dec)", () => {
+    assert.doesNotMatch(js, /data-yes|>Yes</);
+    assert.match(js, /data-done="\$\{task\.id\}">Done<\/button><button data-no=/);
+    assert.equal(current(slot, {}, [task("a"), task("b")]).state, "open");
+  });
+  it("the most important one sits in the day at its own time, not only on top", () => {
+    assert.match(js, /item\.main \? ' is-main'/);
+    assert.doesNotMatch(js, /if \(item\.main\) return ''/);
   });
   it("a meeting is solid, a suggestion is dashed", () => {
     assert.match(css, /\.is-fixed \.day-box \{ background: var\(--text\)/);
