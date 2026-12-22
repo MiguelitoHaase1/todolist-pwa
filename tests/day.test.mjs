@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf-8");
 const js = read("day.js"), html = read("index.html"), css = read("day.css");
 const block = js.slice(js.indexOf("// --- day rules ---"), js.indexOf("// --- end day rules ---"));
-const { dayFromTasks, current, unexplained, timeline, esc, planDay } = new Function(`${block}; return { dayFromTasks, current, unexplained, timeline, esc, planDay };`)();
+const { dayFromTasks, current, unexplained, timeline, esc, planDay, skipped, sayState } = new Function(`${block}; return { dayFromTasks, current, unexplained, timeline, esc, planDay, skipped, sayState };`)();
 
 const task = (id, over = {}) => ({ id, title: id, status: "open", due_date: "2026-12-23", priority: 2, ...over });
 const slot = { start: "10:00", end: "11:00", options: ["a", "b"].map((task_id) => ({ task_id, title: task_id, due: "2026-12-23" })) };
@@ -59,10 +59,6 @@ it("puts calendar and suggestions in one line of time", () => {
 it("titles can't put code on the page", () => assert.doesNotMatch(esc('<img onerror="x">'), /[<>"]/));
 
 describe("in the board", () => {
-  it("Plan comes first, Recap second, and it always opens on Plan", () => {
-    assert.ok(js.indexOf('data-tab="plan"') < js.indexOf('data-tab="recap"'));
-    assert.match(js, /let tab = 'plan'/);
-  });
   it("never asks him to say yes: Done or Something else (22 Dec)", () => {
     assert.doesNotMatch(js, /data-yes|>Yes</);
     assert.match(js, /data-done="\$\{task\.id\}">Done<\/button><button data-no=/);
@@ -72,12 +68,33 @@ describe("in the board", () => {
     assert.match(js, /item\.main \? ' is-main'/);
     assert.doesNotMatch(js, /if \(item\.main\) return ''/);
   });
+  it("a skip can be taken back, unless the card is done by now", () => {
+    const answers = { a: { answer: "no" }, b: { answer: "no" } };
+    assert.deepEqual(skipped(slot, answers, [task("a"), task("b", { status: "done" })]).map(o => o.task_id), ["a"]);
+    assert.equal(current(slot, { b: answers.b }, [task("a"), task("b")]).option.task_id, "a");
+  });
+  it("his words about a plan: busy, then answered, or failed when nobody picks them up", () => {
+    const at = Date.parse("2026-12-22T22:00:00Z"), said = { created_at: "2026-12-22T21:59:00Z" };
+    assert.equal(sayState(null, at), null);
+    assert.equal(sayState(said, at), "busy");
+    assert.equal(sayState(said, at + 10 * 60_000), "failed");
+    assert.equal(sayState({ ...said, finished_at: "x" }, at), "answered");
+    assert.equal(sayState({ ...said, finished_at: "x", error: "no" }, at), "failed");
+  });
+  it("Plan, Recap and Board are three equal sections in the bar (22 Dec)", () => {
+    const nav = html.slice(html.indexOf('id="modes"'), html.indexOf("</nav>"));
+    assert.deepEqual([...nav.matchAll(/data-mode="(\w+)"/g)].map(m => m[1]), ["plan", "recap", "board"]);
+    assert.doesNotMatch(js, /day-tabs|data-tab/);
+    const sources = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).rewrites.map(r => r.source);
+    assert.ok(sources.includes("/day") && sources.includes("/recap"));
+  });
+  it("fresh data leaves the box alone while he dictates", () => assert.match(js, /byItself && FIELDS\.includes\(document\.activeElement\?\.id\)/));
   it("a meeting is solid, a suggestion is dashed", () => {
     assert.match(css, /\.is-fixed \.day-box \{ background: var\(--text\)/);
     assert.match(css, /\.is-suggested \.day-box \{ border: 1\.5px dashed/);
   });
   it("stays shut while the board is locked, and has its own address", () => {
-    assert.match(html, /if \(shut\) Day\.show\(false\)/);
+    assert.match(html, /if \(shut\) Day\.show\(null\)/);
     assert.match(read("vercel.json"), /"\/day"/);
     assert.match(read("build.mjs"), /"day\.js", "day\.css"/);
   });

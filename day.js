@@ -59,13 +59,26 @@ const Day = (() => {
       .sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
   }
 
+  /** What he skipped here and can still take back: everything but what is done or gone. */
+  function skipped(slot, answers, tasks) {
+    return slot.options.filter(o => answers[o.task_id]?.answer === 'no' && tasks.some(t => t.id === o.task_id && t.status === 'open'));
+  }
+
+  /** Where his last words about this plan stand: null | 'busy' | 'failed' | 'answered'. */
+  function sayState(said, at) {
+    if (!said) return null;
+    if (said.finished_at) return said.error ? 'failed' : 'answered';
+    return at - Date.parse(said.created_at) > 8 * 60_000 ? 'failed' : 'busy';
+  }
+
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   // --- end day rules ---
 
   let app = null; // what the board lends: fetching, saving, toast
   let tab = 'plan';
-  let state = null; // { today, planDate, day (today's recap), plan, answers, tasks, lessons, score }
+  let state = null; // { today, planDate, day (today's recap), plan, answers, tasks, lessons, score, said (his last words about this plan) }
   let failed = false;
+  let saying = false; // the box for them is open
   const root = () => document.getElementById('day');
   const now = () => new Date();
   const localDate = d => d.toLocaleDateString('sv-SE');
@@ -91,11 +104,12 @@ const Day = (() => {
     const midnight = new Date(`${today}T00:00:00`).toISOString();
     const monthAgo = localDate(new Date(Date.now() - 30 * 86400_000));
     try {
-      const [days, answers, tasks, lessons] = await Promise.all([
+      const [days, answers, tasks, lessons, said] = await Promise.all([
         rows(`brew_days?select=*&date=in.(${today},${tomorrow})`),
         rows(`brew_answers?select=*&date=gte.${monthAgo}`),
         rows(`tasks?select=id,title,priority,due_date,status,is_next,sort_order,completed_at&or=(status.eq.open,completed_at.gte.${midnight})&order=priority.asc`),
         rows('agent_lessons?select=*&scope=eq.brew&status=neq.dropped&order=created_at.desc'),
+        rows(`brew_feedback?select=*&date=in.(${today},${tomorrow})&order=created_at.desc&limit=10`),
       ]);
       const planned = planDay(days, today, tomorrow);
       const planDate = planned?.date ?? today;
@@ -104,11 +118,13 @@ const Day = (() => {
         day: { recap_note: null, tomorrow_note: null, ...days.find(d => d.date === today) },
         plan: planned ?? { events: [], slots: dayFromTasks(tasks, today) },
         answers: Object.fromEntries(answers.filter(a => a.date === planDate).map(a => [a.task_id, a])),
+        said: said.find(f => f.date === planDate) ?? null,
         score: { done: answers.filter(a => a.answer === 'yes').length, swapped: answers.filter(a => a.answer === 'no').length },
       };
       failed = false;
     } catch (err) { console.error(err); failed = true; }
-    draw();
+    draw({ byItself: true });
+    watch();
   }
 
   // ── Drawing ─────────────────────────────────────────────────────────────
@@ -117,25 +133,27 @@ const Day = (() => {
   function slotHtml(slot, i) {
     const at = current(slot, state.answers, state.tasks);
     const why = unexplained(slot, state.answers);
-    const asked = why ? `<div class="day-asked">Skipped “${esc(why.title)}”. Why?
+    const asked = why ? `<div class="day-asked">Why skip “${esc(why.title)}”?
       <div class="day-acts">${REASONS.map(r => `<button data-why="${r.key}" data-task="${why.task_id}">${r.key === 'tomorrow' && ahead() ? 'Move a day later' : r.label}</button>`).join('')}</div></div>` : '';
-    if (!at) return { cls: 'is-suggested', html: `${asked}<div class="day-note">Nothing more to suggest here. The time is yours.</div>` };
+    const back = skipped(slot, state.answers, state.tasks).map(o => `<div class="day-skipped"><span>Skipped “${esc(state.tasks.find(t => t.id === o.task_id).title)}”</span><button data-back="${o.task_id}">Bring back</button></div>`).join('');
+    if (!at) return { cls: 'is-suggested', html: `<div class="day-note">Nothing more to suggest here. The time is yours.</div>${asked}${back}` };
     const { option, task, state: is } = at;
     const tag = is === 'done' ? 'Done' : slot.main ? 'Suggestion · most important' : 'Suggestion';
     return {
+      id: task.id,
       cls: is === 'done' ? 'is-yes is-done' : 'is-suggested',
-      html: `${asked}<div class="day-tag">${tag}</div>
+      html: `<div class="day-tag">${tag}</div>
         <div class="day-title">${esc(task.title)}</div>
         ${is === 'done' ? '' : `${option.why ? `<div class="day-why">${esc(option.why)}</div>` : ''}
-        <div class="day-acts"><button class="is-first" data-done="${task.id}">Done</button><button data-no="${i}">Something else</button></div>`}`,
+        <div class="day-acts"><button class="is-first" data-done="${task.id}">Done</button><button data-no="${i}">Something else</button></div>`}${asked}${back}`,
     };
   }
 
   function rowHtml(item) {
     const past = !ahead() && item.end <= clock(now()) ? ' is-past' : '';
     if (item.type === 'slot') {
-      const { cls, html } = slotHtml(item, state.plan.slots.findIndex(s => s.start === item.start));
-      return `<div class="day-row ${cls}${past}${item.main ? ' is-main' : ''}"><time>${item.start}</time><div class="day-box">${html}</div></div>`;
+      const { cls, html, id } = slotHtml(item, state.plan.slots.findIndex(s => s.start === item.start));
+      return `<div class="day-row ${cls}${past}${item.main ? ' is-main' : ''}"><time>${item.start}</time><div class="day-box"${id ? ` data-card="${id}"` : ''}>${html}</div></div>`;
     }
     const link = item.link ? `<a href="${esc(item.link)}" target="_blank" rel="noopener">Join</a>` : '';
     return `<div class="day-row is-${item.type === 'fixed' ? 'fixed' : 'routine'}${past}"><time>${item.start}</time><div class="day-box">
@@ -148,8 +166,24 @@ const Day = (() => {
     const list = lessons.map(l => `<div class="day-lesson"><div class="day-title">${esc(l.lesson)}</div><div class="day-why">${esc(l.evidence)}</div>
       <div class="day-acts">${l.status === 'kept' ? '' : `<button data-lesson="kept" data-id="${l.id}">Keep</button>`}<button data-lesson="dropped" data-id="${l.id}">Drop</button></div></div>`).join('');
     const count = score.done + score.swapped >= 5 ? `<p class="day-note">In the last 30 days you finished ${score.done} suggestions and swapped ${score.swapped}.</p>` : '';
-    return `<h2>What it learned from you</h2>${count}${list || '<p class="day-note">Nothing yet. Every Done and Something else goes into the next plan.</p>'}`;
+    return `<h2>What it learned from you</h2>${count}${list || '<p class="day-note">Nothing yet. Every Done, every skip and what you say about a plan goes into the next one.</p>'}`;
   }
+
+  /** "Hey, feedback": he talks, Claude Code on the Mac mini makes a new plan (src/replan.ts in todolist). */
+  function sayHtml() {
+    const { said } = state;
+    const is = sayState(said, Date.now());
+    if (is === 'busy') return `<div class="day-say" aria-live="polite"><p class="day-quote">“${esc(said.words)}”</p><p class="day-working">Making a new plan. It shows up here by itself.</p></div>`;
+    if (saying) return `<div class="day-say"><label for="day-words">What should be different?</label>
+      <textarea id="day-words" maxlength="4000" placeholder="Just talk. Say what’s wrong and why."></textarea>
+      <div class="day-acts"><button class="is-first" data-say>Make a new plan</button><button data-say-close>Cancel</button></div></div>`;
+    const answer = is === 'failed' ? `<p class="day-quote">“${esc(said.words)}”</p><p>That didn’t give a new plan. The old one still stands.</p>`
+      : is === 'answered' ? `<p class="day-quote">“${esc(said.words)}”</p><p>${said.undone_at ? 'You went back to the plan from before.' : esc(said.reply)}</p>` : '';
+    return `<div class="day-say${answer ? '' : ' is-quiet'}" aria-live="polite">${answer}<div class="day-acts"><button data-say-open>${answer ? 'Say more' : 'Change this plan'}</button>
+      ${is === 'failed' ? '<button data-say-again>Try again</button>' : is === 'answered' && said.before && !said.undone_at ? '<button data-say-undo>Back to the old plan</button>' : ''}</div></div>`;
+  }
+
+  const dateHtml = date => `<p class="day-tag day-date">${new Date(`${date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>`;
 
   function planHtml() {
     const { plan, planned } = state;
@@ -161,8 +195,9 @@ const Day = (() => {
     // Without a plan there is no day below, so the whole card stands here.
     const top = !main ? `<p class="day-note">Nothing on your list has to happen ${ahead() ? 'tomorrow' : 'today'}.</p>`
       : main.start ? (at ? `<p class="day-tag">Most important ${ahead() ? 'tomorrow' : 'today'}</p><h1 class="day-top${at.state === 'done' ? ' is-done' : ''}">${esc(at.task.title)}</h1>` : '')
-      : (({ cls, html }) => `<div class="${cls}"><div class="day-box day-main">${html}</div></div>`)(slotHtml(main, mainAt));
-    return `${top}
+      : (({ cls, html, id }) => `<div class="${cls}"><div class="day-box day-main"${id ? ` data-card="${id}"` : ''}>${html}</div></div>`)(slotHtml(main, mainAt));
+    return `${dateHtml(state.planDate)}${top}
+      ${sayHtml()}
       ${line ? `<h2>${ahead() ? 'Your day tomorrow' : 'Your day'}</h2>${line}` : ''}
       ${planned ? '' : '<p class="day-note" style="margin-top:20px">No plan was made for today, so this is the top of your board. Your calendar isn’t in it.</p>'}
       ${lessonsHtml()}`;
@@ -172,25 +207,26 @@ const Day = (() => {
     const { day, plan, tasks, today, answers } = state;
     const done = tasks.filter(t => t.status === 'done');
     const open = ahead() ? [] : plan.slots.map(s => current(s, answers, tasks)).filter(x => x?.state === 'open' && x.task.due_date <= today).map(x => x.task);
-    return `<h2 style="margin-top:0">Done today</h2>
-      ${done.length ? `<ul class="day-list">${done.map(t => `<li>${esc(t.title)}</li>`).join('')}</ul>` : '<p class="day-note">Nothing ticked off yet.</p>'}
-      ${open.length ? `<h2>Planned, still open</h2><ul class="day-list">${open.map(t => `<li>${esc(t.title)}<div class="day-acts"><button data-done="${t.id}">Done</button><button data-tomorrow="${t.id}">Move to tomorrow</button></div></li>`).join('')}</ul>` : ''}
+    return `${dateHtml(today)}<h2 class="day-first">Done today</h2>
+      ${done.length ? `<ul class="day-list">${done.map(t => `<li data-card="${t.id}">${esc(t.title)}</li>`).join('')}</ul>` : '<p class="day-note">Nothing ticked off yet.</p>'}
+      ${open.length ? `<h2>Planned, still open</h2><ul class="day-list">${open.map(t => `<li data-card="${t.id}">${esc(t.title)}<div class="day-acts"><button data-done="${t.id}">Done</button><button data-tomorrow="${t.id}">Move to tomorrow</button></div></li>`).join('')}</ul>` : ''}
       <label for="day-recap">How was today?</label><textarea id="day-recap" maxlength="4000">${esc(day.recap_note)}</textarea>
       <label for="day-tomorrow">What matters most tomorrow?</label><textarea id="day-tomorrow" maxlength="1000" style="min-height:64px">${esc(day.tomorrow_note)}</textarea>
       <div class="day-acts"><button class="is-first" data-save-recap>Save</button></div>
       <p class="day-note" style="margin-top:12px">The next plan reads this.</p>`;
   }
 
-  function draw() {
+  const FIELDS = ['day-recap', 'day-tomorrow', 'day-words'];
+  function draw({ byItself = false } = {}) {
     if (!app || root().hidden) return;
+    // Fresh data must not take the box away while he types or dictates in it.
+    if (byItself && FIELDS.includes(document.activeElement?.id)) return;
     // A redraw must not eat what he is writing.
-    const typed = ['day-recap', 'day-tomorrow'].map(id => document.getElementById(id)?.value);
-    const head = `<div class="day-tabs" role="tablist"><button role="tab" data-tab="plan" aria-selected="${tab === 'plan'}">Plan</button><button role="tab" data-tab="recap" aria-selected="${tab === 'recap'}">Recap</button>
-      <time>${(tab === 'plan' && state ? new Date(`${state.planDate}T12:00:00`) : now()).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</time></div>`;
+    const typed = FIELDS.map(id => document.getElementById(id)?.value);
     const body = state ? (tab === 'plan' ? planHtml() : recapHtml())
       : failed ? '<p class="day-note">Couldn’t load your day. Tap ↻ to try again.</p>' : '<p class="day-note">Loading…</p>';
-    root().innerHTML = `<div class="day-in">${head}${body}</div>`;
-    ['day-recap', 'day-tomorrow'].forEach((id, i) => { const el = document.getElementById(id); if (el && typed[i] !== undefined) el.value = typed[i]; });
+    root().innerHTML = `<div class="day-in">${body}</div>`;
+    FIELDS.forEach((id, i) => { const el = document.getElementById(id); if (el && typed[i] !== undefined) el.value = typed[i]; });
   }
 
   // ── His taps ────────────────────────────────────────────────────────────
@@ -210,6 +246,54 @@ const Day = (() => {
     await save(task, slot.start, 'no');
     draw();
     app.toast('Skipped.', async () => { await putBack(task.id, before); draw(); });
+  }
+
+  /** He changed his mind about a skip. If the skip moved the card to a later day, it comes back to this one. */
+  async function bringBack(id) {
+    const { due } = state.plan.slots.flatMap(s => s.options).find(o => o.task_id === id);
+    const task = state.tasks.find(t => t.id === id);
+    if (due && task.due_date > due) {
+      const was = task.due_date;
+      await app.patchTask(id, { due_date: due });
+      app.emitEvent(id, 'due_date_set', was, due);
+      task.due_date = due;
+    }
+    await putBack(id, null);
+    draw();
+    app.toast('Back in your plan.');
+  }
+
+  let watching = null;
+  /** While a new plan is being made: look every few seconds, then show it. */
+  function watch() {
+    clearTimeout(watching);
+    if (root().hidden || !state || sayState(state.said, Date.now()) !== 'busy') return;
+    const { id } = state.said;
+    watching = setTimeout(async () => {
+      try {
+        const [row] = await rows(`brew_feedback?select=finished_at&id=eq.${id}`);
+        if (row?.finished_at) return load();
+      } catch (err) { console.error(err); } // away for a moment: look again
+      if (sayState(state.said, Date.now()) === 'failed') draw();
+      watch();
+    }, 3000);
+  }
+
+  async function say(words) {
+    if (!words) { app.toast('Say something first.'); return; }
+    const [row] = await rows('brew_feedback', { method: 'POST', prefer: 'return=representation', body: JSON.stringify({ date: state.planDate, words }) });
+    if (!row) throw new Error('feedback not saved');
+    state.said = row;
+    saying = false;
+    document.activeElement?.blur();
+    draw();
+    watch();
+  }
+  async function oldPlan() {
+    const { id, before } = state.said;
+    await upsert('brew_days', 'date', { date: state.planDate, ...before });
+    state.said = (await rows(`brew_feedback?id=eq.${id}`, { method: 'PATCH', prefer: 'return=representation', body: JSON.stringify({ undone_at: now().toISOString() }) }))[0] ?? state.said;
+    await load();
   }
 
   /** Changes a task the way the board does, with Undo. */
@@ -262,23 +346,34 @@ const Day = (() => {
     const btn = e.target.closest('button');
     if (!btn) return;
     const d = btn.dataset;
-    if (d.tab) { tab = d.tab; draw(); root().scrollTop = 0; return; }
-    const job = d.no ? () => swap(state.plan.slots[d.no])
+    if ('sayOpen' in d) { saying = true; draw(); document.getElementById('day-words').focus(); return; }
+    if ('sayClose' in d) { saying = false; draw(); return; }
+    const job = 'say' in d ? () => say(document.getElementById('day-words').value.trim())
+      : 'sayAgain' in d ? () => say(state.said.words)
+      : 'sayUndo' in d ? oldPlan
+      : d.back ? () => bringBack(d.back)
+      : d.no ? () => swap(state.plan.slots[d.no])
       : d.why ? () => explain(d.task, d.why)
       : d.done ? () => finish(d.done)
       : d.tomorrow ? () => postpone(d.tomorrow)
       : d.lesson ? () => judge(d.id, d.lesson)
       : 'saveRecap' in d ? saveRecap : null;
     if (!job) return;
-    btn.closest('.day-acts').querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
+    btn.closest('.day-acts, .day-skipped').querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
     job().catch(err => { console.error(err); app.toast('Not saved. Try again.'); draw(); })
-      .finally(() => { if (btn.isConnected) btn.closest('.day-acts').querySelectorAll('button').forEach(b => { b.disabled = false; }); });
+      .finally(() => { if (btn.isConnected) btn.closest('.day-acts, .day-skipped').querySelectorAll('button').forEach(b => { b.disabled = false; }); });
   }
 
   return {
     start(tools) { app = tools; root().addEventListener('click', onTap); },
-    /** Shows or hides the view. Fresh data each time it opens. */
-    show(open) { root().hidden = !open; if (open) { draw(); load(); } },
+    /** Shows 'plan' or 'recap', or hides with null. Call load() after it for fresh data. */
+    show(which) {
+      root().hidden = !which;
+      if (!which) { clearTimeout(watching); return; }
+      if (which !== tab) root().scrollTop = 0;
+      tab = which;
+      draw();
+    },
     load,
   };
 })();

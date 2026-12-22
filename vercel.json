@@ -9,6 +9,10 @@
     {
       "source": "/day",
       "destination": "/index.html"
+    },
+    {
+      "source": "/recap",
+      "destination": "/index.html"
     }
   ],
   "git": {

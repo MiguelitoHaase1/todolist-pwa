@@ -848,9 +848,9 @@
 <body>
 
 <header id="top-bar">
-  <h1><svg viewBox="-82 24 159 144" aria-hidden="true"><g transform="rotate(35)"><path fill="#161F36" d="M48 48h42v42H48zM48 96h42v42H48zM0 96h42v42H0z"/><path fill="#BB452F" d="M48 0h42v42H48z"/></g></svg>Tasks</h1>
+  <h1><svg viewBox="-82 24 159 144" aria-hidden="true"><g transform="rotate(35)"><path fill="#161F36" d="M48 48h42v42H48zM48 96h42v42H48zM0 96h42v42H0z"/><path fill="#BB452F" d="M48 0h42v42H48z"/></g></svg><span id="app-name">Tasks</span>
+    <nav class="modes" id="modes" aria-label="View" hidden><button data-mode="plan">Plan</button><button data-mode="recap">Recap</button><button data-mode="board">Board</button></nav></h1>
   <div class="header-actions">
-    <button class="header-btn" id="day-btn" hidden>Day</button>
     <button class="header-btn" id="add-btn" title="New task" aria-label="New task" hidden>+</button>
     <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10.5 20.5h3"/></svg>
@@ -1172,7 +1172,7 @@
   }
 
   async function startSignIn() {
-    localStorage.setItem('after-sign-in', dayOpen ? '/day' : '/'); // Google always sends him back to the board
+    localStorage.setItem('after-sign-in', PATHS[mode]); // Google always sends him back to the board
     const nonce = crypto.randomUUID() + crypto.randomUUID();
     localStorage.setItem(NONCE_KEY, nonce);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce));
@@ -1189,7 +1189,7 @@
     if (!nonce) { toast('That sign-in was started somewhere else. Tap Sign in again.'); return; }
     try {
       await requestSession('id_token', { provider: 'google', id_token: idToken, nonce });
-      if (localStorage.getItem('after-sign-in') === '/day') setDay(true);
+      setMode(MODES.find(m => PATHS[m] === localStorage.getItem('after-sign-in')) ?? mode);
       localStorage.removeItem('after-sign-in');
     } catch (err) {
       console.error(err);
@@ -1210,9 +1210,10 @@
     document.getElementById('invite').hidden = gate !== 'invite';
     document.getElementById('gate').hidden = !shut;
     document.getElementById('board').hidden = shut || dayOpen;
-    document.getElementById('day-btn').hidden = shut;
-    if (shut) Day.show(false);
-    else if (dayOpen && document.getElementById('day').hidden) Day.show(true);
+    document.getElementById('modes').hidden = shut;
+    document.getElementById('app-name').hidden = !shut;
+    if (shut) Day.show(null);
+    else if (dayOpen && document.getElementById('day').hidden) { Day.show(mode); Day.load(); }
     document.getElementById('add-btn').hidden = shut;
     if (shut) document.getElementById('bell-btn').hidden = true;
     const wrong = gate === 'wrong-account';
@@ -1475,7 +1476,11 @@
 
   // ── State ───────────────────────────────────────────────────────────────
   let tasks = [];
-  let dayOpen = location.pathname === '/day';
+  // Plan and Recap are the Day view (day.js). /day is the plan: the brew and the widget link there.
+  const MODES = ['plan', 'recap', 'board'];
+  const PATHS = { plan: '/day', recap: '/recap', board: '/' };
+  let mode = MODES.find(m => PATHS[m] === location.pathname) ?? 'board';
+  let dayOpen = mode !== 'board';
   let draggedId = null;
   let editingId = null;
 
@@ -3430,10 +3435,52 @@
   document.getElementById('refresh-btn').addEventListener('click', () => { if (dayOpen) Day.load(); });
 
   // ── Day view (17d9b101) ─────────────────────────────────────────────────
-  function setDay(open) {
-    dayOpen = open;
-    history.replaceState(null, '', (open ? '/day' : '/') + location.search + location.hash);
-    document.getElementById('day-btn').textContent = open ? 'Board' : 'Day';
+  function setMode(next) {
+    mode = next;
+    dayOpen = mode !== 'board';
+    history.replaceState(null, '', PATHS[mode] + location.search + location.hash);
+    markMode();
+  }
+  function markMode() {
+    for (const b of document.querySelectorAll('#modes button')) {
+      if (b.dataset.mode === mode) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
+  }
+
+  /** Names what is on screen of both pages, so the browser moves it from one to the other. */
+  function nameCards(on) {
+    const named = new Set(); // one name twice and the browser drops the whole move
+    for (const el of document.querySelectorAll('#board .task-card[data-id], #day [data-card]')) {
+      const r = on && el.getBoundingClientRect();
+      const id = el.dataset.id ?? el.dataset.card;
+      const seen = r && !named.has(id) && r.width && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+      el.style.viewTransitionName = seen ? `card-${id}` : '';
+      el.style.viewTransitionClass = seen ? 'flying' : '';
+      if (seen) named.add(id);
+    }
+  }
+
+  let flips = 0;
+  async function flip(next) {
+    if (next === mode) { document.getElementById(dayOpen ? 'day' : 'board').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    const mine = ++flips;
+    const swap = () => {
+      setMode(next);
+      document.getElementById('board').hidden = dayOpen;
+      Day.show(dayOpen ? mode : null);
+    };
+    const fresh = () => { if (dayOpen) Day.load(); else loadTasks(); }; // he may have ticked something off on the other side
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { swap(); fresh(); return; }
+    const page = document.documentElement;
+    page.classList.add('is-flipping');
+    page.classList.toggle('goes-left', MODES.indexOf(next) < MODES.indexOf(mode));
+    nameCards(true);
+    const move = document.startViewTransition(() => { nameCards(false); swap(); nameCards(true); });
+    await move.finished.catch(err => console.error(err));
+    if (mine !== flips) return; // he tapped again: that flip cleans up
+    nameCards(false);
+    page.classList.remove('is-flipping', 'goes-left');
+    fresh();
   }
   Player.init({ sign: signedUrl, say: text => toast(escHtml(text)) });
 
@@ -3442,13 +3489,13 @@
     patchTask, emitEvent,
     toast: (text, undo) => toast(`<span class="toast-action">${escHtml(text)}</span>`, undo && (() => undo().catch(err => { console.error(err); toast('Undo failed. Tap ↻ to see where it stands.'); }))),
   });
-  document.getElementById('day-btn').textContent = dayOpen ? 'Board' : 'Day';
-  document.getElementById('day-btn').addEventListener('click', () => {
-    setDay(!dayOpen);
-    document.getElementById('board').hidden = dayOpen;
-    Day.show(dayOpen);
-    if (!dayOpen) loadTasks(); // he may have ticked something off in there
+  markMode();
+  document.getElementById('modes').addEventListener('click', e => {
+    const next = e.target.closest('button')?.dataset.mode;
+    if (next) flip(next);
   });
+  // The first flip needs a day to fly to.
+  setTimeout(() => { if (!dayOpen && !document.getElementById('modes').hidden) Day.load(); }, 2500);
 
   // Agents work while the app is closed, so coming back to it shows their
   // changes. Not while he is in the middle of something.

@@ -34,7 +34,7 @@ describe("top bar", () => {
 
   it("refresh is in the bar, last, so it sits top right", () => {
     const bar = html.slice(html.indexOf('<header id="top-bar">'), html.indexOf("</header>"));
-    assert.match(bar, /<h1>.*Tasks<\/h1>/);
+    assert.match(bar, /<h1>.*Tasks<\/span>/);
     const buttons = [...bar.matchAll(/<button[^>]*id="([^"]+)"/g)].map((m) => m[1]);
     assert.equal(buttons.at(-1), "refresh-btn");
     assert.doesNotMatch(html, /refresh-fixed/);
