@@ -841,6 +841,7 @@
     :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   </style>
   <link rel="stylesheet" href="/day.css" />
+  <link rel="stylesheet" href="/player.css" />
   <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" integrity="sha384-zbcZAIxlvJtNE3Dp5nxLXdXtXyxwOdnILY1TDPVmKFhl4r4nSUG1r8bcFXGVa4Te" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
 </head>
@@ -888,6 +889,18 @@
 </div>
 
 <div id="status"></div>
+
+<!-- Plays an agent's spoken update, also after the card closes (de8f61a1) -->
+<div id="player" role="region" aria-label="Player" hidden>
+  <div class="player-top"><span id="player-title"></span><span id="player-time"></span><button type="button" id="player-close" aria-label="Close player">✕</button></div>
+  <div class="player-row">
+    <button type="button" id="player-play" aria-label="Play">▶</button>
+    <button type="button" id="player-back" aria-label="Back 15 seconds">−15</button>
+    <input type="range" id="player-bar" min="0" value="0" aria-label="Position" />
+    <button type="button" id="player-on" aria-label="Forward 30 seconds">+30</button>
+    <button type="button" id="player-rate" aria-label="Speed">1×</button>
+  </div>
+</div>
 
 <!-- Edit Modal -->
 <div class="modal-overlay" id="edit-modal">
@@ -989,6 +1002,7 @@
 </div>
 
 <script src="/day.js"></script>
+<script src="/player.js"></script>
 <script>
   // ── Config ──────────────────────────────────────────────────────────────
   const SB_URL = 'https://xwxsrsybllifbivhgojl.supabase.co';
@@ -2428,8 +2442,11 @@
     };
     document.getElementById('edit-work-field').hidden = list.length === 0;
     draw();
+    // The link is fetched now, so a tap on Listen can start the sound at once.
+    if (SB_URL) for (const a of list) if (a.audio_path) Player.ready(a.audio_path).catch(() => {});
     await loadDetails(list);
     if (SB_URL && taskId && editingId === taskId) draw();
+    Player.draw();
   }
 
   function dropMark(taskId) {
@@ -3147,7 +3164,7 @@
     if (!SB_URL || !SB_KEY) return DEMO_ACTIONS;
     try {
       const res = await sbFetch(
-        `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,good_at,action,tasks(title,due_date,priority,status)&order=created_at.desc&limit=150`,
+        `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,good_at,action,audio_path,audio_seconds,tasks(title,due_date,priority,status)&order=created_at.desc&limit=150`,
         { headers: sbHeaders() }
       );
       if (!res.ok) throw new Error(`Inbox failed: ${res.status}`);
@@ -3180,6 +3197,15 @@
       `<a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">${escHtml(l.label)}</a>`).join('')}</div>`;
   }
 
+  // --- listen ---
+  /** "Listen · 2 min" on what an agent did. The Mac mini adds the audio a few minutes later. */
+  function listenHtml(a) {
+    if (!a.audio_path) return '';
+    const minutes = Math.max(1, Math.round((a.audio_seconds || 60) / 60));
+    return `<div class="act-links"><button type="button" class="header-btn listen-btn" data-listen="${escHtml(a.audio_path)}" data-title="${escHtml(a.title)}" data-by="${escHtml(a.agent)}">▶ Listen · ${minutes} min</button></div>`;
+  }
+  // --- end listen ---
+
   const STATUS_WORDS = { undone: 'You undid this', rejected: 'You said no', accepted: 'You said yes', working: 'Working on it', ready: 'Ready' };
 
   function actionHtml(a, isNew) {
@@ -3206,6 +3232,7 @@
         ${a.why ? `<div class="act-why">${escHtml(a.why)}</div>` : ''}
         ${changesOn(a).map(c => `<div class="act-changed"><b>${c.label}</b><span class="act-text">${withLinks(c.text)}</span></div>`).join('')}
         ${linksHtml(webLinks(a.links))}
+        ${listenHtml(a)}
         <div class="act-meta">${[checkedOff(a) ? 'You said good' : STATUS_WORDS[a.status], a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
         ${reason}
         ${buttons ? `<div class="act-buttons">${buttons}</div>` : ''}
@@ -3408,6 +3435,8 @@
     history.replaceState(null, '', (open ? '/day' : '/') + location.search + location.hash);
     document.getElementById('day-btn').textContent = open ? 'Board' : 'Day';
   }
+  Player.init({ sign: signedUrl, say: text => toast(escHtml(text)) });
+
   Day.start({
     fetch: (path, { prefer, ...options } = {}) => sbFetch(SB_URL + path, { ...options, headers: { ...sbHeaders(), ...(prefer && { Prefer: prefer }) } }),
     patchTask, emitEvent,
