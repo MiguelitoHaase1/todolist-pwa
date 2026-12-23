@@ -66,3 +66,32 @@ describe("what they learned", () => {
     assert.match(day, /agent_lessons\?select=\*&status=neq\.dropped/);
   });
 });
+
+describe("saving his taps", () => {
+  const make = () => {
+    const shown = [];
+    const q = new Function(`${between(html, "// --- verdict saves ---", "// --- end verdict saves ---")}; return verdictQueue;`)()((id, stored, err) => shown.push([stored.not_quite_at ?? null, err.message]));
+    return { q, shown };
+  };
+  const fail = async () => { throw new Error("offline"); };
+  it("two taps that both fail go back to what is stored, not to the first tap", async () => {
+    const { q, shown } = make();
+    await Promise.all([q.add({ id: "w", not_quite_at: null }, fail), q.add({ id: "w", not_quite_at: T }, fail)]);
+    assert.deepEqual(shown, [[null, "offline"]]);
+  });
+  it("a late failure doesn't wipe the tap that was saved after it", async () => {
+    const { q, shown } = make();
+    await Promise.all([q.add({ id: "w", not_quite_at: null }, fail), q.add({ id: "w", not_quite_at: T }, async () => ({ not_quite_at: T }))]);
+    assert.deepEqual(shown, [[T, "offline"]]);
+  });
+  it("goes in the order he tapped", async () => {
+    const { q } = make(), order = [];
+    await Promise.all([q.add({ id: "w" }, () => new Promise((ok) => setTimeout(() => { order.push(1); ok({}); }, 20))), q.add({ id: "w" }, async () => { order.push(2); return {}; })]);
+    assert.deepEqual(order, [1, 2]);
+  });
+  it("knows a row he tapped after a reload began", () => {
+    const { q } = make();
+    q.add({ id: "w" }, async () => ({}), 100);
+    assert.deepEqual([q.since("w", 50), q.since("w", 150), q.since("x", 0)], [true, false, false]);
+  });
+});

@@ -3385,33 +3385,70 @@
     document.querySelector(`.task-card[data-id="${taskId}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
   }
 
-  /** His verdict shows at once. If the database says no, the row goes back to how it was. */
-  async function judge(id, fields, save) {
-    const before = actions.find(a => a.id === id);
-    const put = fields => {
-      actions = actions.map(a => a.id === id ? { ...a, ...fields } : a);
-      sortOutCards();
-      renderBell();
-      dropMark(before.task_id);
-      renderActions();
+  // --- verdict saves ---
+  /**
+   * His taps on one row, saved one after the other in the order he made them. `stored` is the row as
+   * the database has it, so a failed save goes back to that and not to an earlier tap that failed too.
+   */
+  function verdictQueue(show) {
+    const rows = new Map(); // id → { stored, last, at }
+    return {
+      /** Did he tap here since then? Rows fetched before that are older than what he sees. */
+      since: (id, at) => (rows.get(id)?.at ?? -1) >= at,
+      add(before, save, now = Date.now()) {
+        const id = before.id;
+        const row = rows.get(id) ?? { waiting: 0, last: Promise.resolve() };
+        if (row.waiting === 0) row.stored = before;
+        row.waiting++;
+        row.at = now;
+        rows.set(id, row);
+        const mine = row.last.then(save).then(
+          saved => { row.stored = { ...row.stored, ...saved }; return true; },
+          err => { row.failed = err; return false; },
+        ).then(ok => {
+          row.waiting--;
+          row.at = Math.max(row.at, Date.now());
+          if (row.waiting === 0 && row.failed) { const err = row.failed; row.failed = null; show(id, row.stored, err); }
+          return ok;
+        });
+        row.last = mine;
+        return mine;
+      },
     };
+  }
+  // --- end verdict saves ---
+
+  const VERDICT = ['good_at', 'not_quite_at', 'not_quite', 'feedback', 'seen_at', 'card_seen_at'];
+  const verdictOf = row => Object.fromEntries(VERDICT.filter(k => k in row).map(k => [k, row[k]]));
+  function putVerdict(id, fields) {
+    actions = actions.map(a => a.id === id ? { ...a, ...fields } : a);
+    sortOutCards();
+    renderBell();
+    dropMark(actions.find(a => a.id === id)?.task_id);
+    renderActions();
+  }
+  const verdicts = verdictQueue((id, stored, err) => {
+    console.error(err);
+    if (askReasonFor === id && !stored.not_quite_at) askReasonFor = null;
+    putVerdict(id, verdictOf(stored));
+    toast(escHtml(`That didn't work: ${err.message}`));
+  });
+
+  /** His verdict shows at once. If the database says no, the row goes back to what is stored. */
+  function judge(id, fields, save) {
+    const before = actions.find(a => a.id === id);
     const now = new Date().toISOString();
-    put({ seen_at: before.seen_at ?? now, card_seen_at: before.card_seen_at ?? now, ...fields });
-    if (!SB_URL) return true;
-    try { await save(); return true; }
-    catch (err) {
-      console.error(err);
-      if (askReasonFor === id && !before.not_quite_at) askReasonFor = null;
-      put(Object.fromEntries(['good_at', 'not_quite_at', 'not_quite', 'feedback', 'seen_at', 'card_seen_at'].map(k => [k, before[k]])));
-      toast(escHtml(`That didn't work: ${err.message}`));
-      return false;
-    }
+    const saved = SB_URL ? verdicts.add(before, async () => verdictOf(await save())) : Promise.resolve(true);
+    putVerdict(id, { seen_at: before.seen_at ?? now, card_seen_at: before.card_seen_at ?? now, ...fields });
+    return saved;
   }
 
   function sayGood(id, good = true) {
     const a = actions.find(a => a.id === id);
     if (askReasonFor === id) askReasonFor = null;
-    if (good) toast(`<span class="toast-action">${a.kind === 'work' ? 'Good to know.' : 'Checked off.'}</span>`, () => sayGood(id, false), 'Put it back');
+    // Back to what he said before, also when that was Not quite.
+    const back = () => a.not_quite_at ? sayNotQuite(id, { reason: a.not_quite }) : sayGood(id, false);
+    if (good) toast(`<span class="toast-action">${a.kind === 'work' ? 'Good to know.' : 'Checked off.'}</span>`, back, 'Put it back');
     return judge(id, good ? { good_at: new Date().toISOString(), not_quite_at: null, not_quite: null } : { good_at: null },
       () => sbRpc('agent_good', { p_id: id, p_good: good }));
   }
@@ -3537,7 +3574,7 @@
           actions.find(a => a.id === id).feedback = text;
         } catch (err) { console.error(err); toast('Could not save that. Try again.'); return; }
       }
-      askReasonFor = null;
+      if (askReasonFor === id) askReasonFor = null; // he may be on the next one already
       renderActions();
     });
   }
@@ -3554,12 +3591,15 @@
   async function loadTasks({ byItself = false } = {}) {
     try {
       await commitAllPriorities(); // or the reload would undo taps still settling
-      const savesBefore = saves;
+      const savesBefore = saves, began = Date.now();
       const [access, loaded, rows, sent] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), fetchInbox(), fetchAsks(), loadAttachmentCounts()]);
       // What came back may be older than what he did while it was on its way.
       if (byItself && (isBusy() || saves !== savesBefore)) return;
       // Or keep what we had. The open card also keeps its rows from before these lists begin.
-      if (rows) actions = withOlder(rows, olderOnCard(actions, rows, editingId));
+      if (rows) {
+        const said = new Map(actions.filter(a => verdicts.since(a.id, began)).map(a => [a.id, verdictOf(a)]));
+        actions = withOlder(rows, olderOnCard(actions, rows, editingId)).map(a => ({ ...a, ...said.get(a.id) }));
+      }
       if (sent) asks = withOlder(sent, olderOnCard(asks, sent, editingId));
       sortOutCards();
       renderBell();
