@@ -167,6 +167,8 @@
     .act-buttons { display: flex; gap: 8px; margin-top: 10px; }
     .act-buttons button { min-height: 40px; padding: 6px 16px; }
     .act-reason { display: flex; gap: 8px; margin-top: 10px; }
+    .act-reasons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .act-reasons button { min-height: 44px; padding: 6px 14px; }
     .act-reason input {
       flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-medium);
       font: inherit; font-size: 16px; color: var(--text); background: var(--bg);
@@ -3116,12 +3118,22 @@
   // first live in database functions, so the board only shows and answers.
 
   // --- inbox helpers ---
-  /** He said it's good, so it's off the list. An undo after that is news again. */
+  /** The four reasons for Not quite. The database takes these words and no others (agent_not_quite). */
+  const REASONS = ['wrong idea', 'missed something', 'too long', 'should have asked me'];
+  const stands = a => ['applied', 'accepted', 'ready'].includes(a.status);
+  /** He said what he thinks of it, so it's off the list. An undo after that is news again. */
   function checkedOff(a) {
-    return !!a.good_at && ['applied', 'accepted', 'ready'].includes(a.status);
+    return !!(a.good_at || a.not_quite_at) && stands(a);
   }
-  function sortInbox(all) {
-    const actions = all.filter(a => !checkedOff(a));
+  /** What he said about something that still stands, in words. */
+  function verdict(a) {
+    if (!checkedOff(a)) return '';
+    if (a.not_quite_at) return `Not quite${a.not_quite ? `: ${a.not_quite}` : ''}`;
+    return a.kind === 'work' ? 'You used it' : 'You said good';
+  }
+  /** keep: the row he is saying why about. It leaves when he's done. */
+  function sortInbox(all, keep = null) {
+    const actions = all.filter(a => !checkedOff(a) || a.id === keep);
     return {
       ask: actions.filter(a => a.status === 'pending'),
       work: actions.filter(a => a.kind === 'work'),
@@ -3140,8 +3152,15 @@
   /** The buttons on a row: what he can answer, the word on it, and which one stands out. */
   function answersFor(a) {
     if (a.status === 'pending') return [['accept', 'Accept', ' primary'], ['reject', 'Reject', '']];
-    if (!['applied', 'accepted', 'ready'].includes(a.status)) return [];
-    return [...(a.good_at ? [] : [['good', 'Good', '']]), ...(a.kind === 'work' ? [] : [['undo', 'Undo', '']])];
+    if (!stands(a)) return [];
+    const work = a.kind === 'work';
+    return [
+      ...(a.good_at ? [] : [['good', work ? 'Used it' : 'Good', '']]),
+      // A moved date is right or undone. A text can be nearly right.
+      ...((work || a.action === 'edit') && !a.not_quite_at ? [['not_quite', 'Not quite', '']] : []),
+      ...(a.not_quite_at && !a.not_quite && !a.feedback ? [['not_quite', 'Say why', '']] : []),
+      ...(work ? [] : [['undo', 'Undo', '']]),
+    ];
   }
 
   function isUrl(url) {
@@ -3237,7 +3256,7 @@
   let details = {};           // action id → the fields before and after
   let answering = new Set();  // rows whose answer is on its way, no double taps
 
-  const ACTION_COLUMNS = 'id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,good_at,action,audio_path,audio_seconds,thread,thread_from,needs,needs_met_at,tasks(title,due_date,priority,status)';
+  const ACTION_COLUMNS = 'id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,good_at,not_quite_at,not_quite,action,audio_path,audio_seconds,thread,thread_from,needs,needs_met_at,tasks(title,due_date,priority,status)';
 
   /** The rows, or null when they didn't come. loadTasks puts them in place together with the tasks. */
   async function fetchInbox() {
@@ -3291,9 +3310,13 @@
   /** His answer to a row: the buttons, the word on why, or what he said before. */
   function answerHtml(a, more = '') {
     const busy = answering.has(a.id) ? ' disabled' : '';
-    const buttons = answersFor(a).map(([d, label, look]) => `<button class="header-btn${look}" data-decide="${d}"${busy}>${label}</button>`).join('') + more;
+    const why = a.not_quite_at && stands(a);
+    const answers = why && askReasonFor === a.id ? [['take_back', 'Take it back', '']] : answersFor(a);
+    const buttons = answers.map(([d, label, look]) => `<button class="header-btn${look}" data-decide="${d}"${busy}>${label}</button>`).join('') + more;
     const reason = askReasonFor === a.id
-      ? `<form class="act-reason"><input type="text" maxlength="1000" placeholder="Why? Your agents learn from it" aria-label="Why" /><button class="header-btn">Save</button></form>`
+      ? (why ? `<div class="act-why" role="status">Noted. Your agents get this with their next card. What was off?</div><div class="act-reasons" role="group" aria-label="What was off?">${REASONS.map(r =>
+          `<button type="button" class="header-btn${a.not_quite === r ? ' primary' : ''}" data-reason="${r}" aria-pressed="${a.not_quite === r}">${r[0].toUpperCase()}${r.slice(1)}</button>`).join('')}</div>` : '')
+        + `<form class="act-reason"><input type="text" maxlength="1000" placeholder="${why ? 'Or say it in your own words' : 'Why? Your agents learn from it'}" aria-label="Why" /><button class="header-btn">${why ? 'Done' : 'Save'}</button></form>`
       : a.feedback ? `<div class="act-why">You: ${escHtml(a.feedback)}</div>` : '';
     return reason + (buttons ? `<div class="act-buttons">${buttons}</div>` : '');
   }
@@ -3316,13 +3339,13 @@
         ${changesOn(a).map(c => `<div class="act-changed"><b>${c.label}</b><span class="act-text">${withLinks(c.text)}</span></div>`).join('')}
         ${linksHtml(webLinks(a.links))}
         ${listenHtml(a)}
-        <div class="act-meta">${[checkedOff(a) ? 'You said good' : STATUS_WORDS[a.status], a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
+        <div class="act-meta">${[verdict(a) || STATUS_WORDS[a.status], a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
         ${answerHtml(a, toCard && `<button class="header-btn"${toCard}>Open card</button>`)}
       </article>`;
   }
 
   function renderInbox() {
-    const { ask, work, done } = sortInbox(actions);
+    const { ask, work, done } = sortInbox(actions, askReasonFor);
     const section = (title, list) => list.length ? `<h3>${title}</h3>${list.map(a => actionHtml(a, newInInbox.has(a.id))).join('')}` : '';
     drawRows(document.getElementById('inbox-list'),
       section('Waiting for your answer', ask) + section('Work on your tasks', work) + section('Done for you', done)
@@ -3362,8 +3385,8 @@
     document.querySelector(`.task-card[data-id="${taskId}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
   }
 
-  /** Off the list at once. If the database says no, it comes back. */
-  async function sayGood(id, good = true) {
+  /** His verdict shows at once. If the database says no, the row goes back to how it was. */
+  async function judge(id, fields, save) {
     const before = actions.find(a => a.id === id);
     const put = fields => {
       actions = actions.map(a => a.id === id ? { ...a, ...fields } : a);
@@ -3373,15 +3396,35 @@
       renderActions();
     };
     const now = new Date().toISOString();
-    put({ good_at: good ? now : null, seen_at: before.seen_at ?? now, card_seen_at: before.card_seen_at ?? now });
-    if (good) toast('<span class="toast-action">Checked off.</span>', () => sayGood(id, false), 'Put it back');
-    if (!SB_URL) return;
-    try { await sbRpc('agent_good', { p_id: id, p_good: good }); }
+    put({ seen_at: before.seen_at ?? now, card_seen_at: before.card_seen_at ?? now, ...fields });
+    if (!SB_URL) return true;
+    try { await save(); return true; }
     catch (err) {
       console.error(err);
-      put({ good_at: before.good_at, seen_at: before.seen_at, card_seen_at: before.card_seen_at });
+      if (askReasonFor === id && !before.not_quite_at) askReasonFor = null;
+      put(Object.fromEntries(['good_at', 'not_quite_at', 'not_quite', 'feedback', 'seen_at', 'card_seen_at'].map(k => [k, before[k]])));
       toast(escHtml(`That didn't work: ${err.message}`));
+      return false;
     }
+  }
+
+  function sayGood(id, good = true) {
+    const a = actions.find(a => a.id === id);
+    if (askReasonFor === id) askReasonFor = null;
+    if (good) toast(`<span class="toast-action">${a.kind === 'work' ? 'Good to know.' : 'Checked off.'}</span>`, () => sayGood(id, false), 'Put it back');
+    return judge(id, good ? { good_at: new Date().toISOString(), not_quite_at: null, not_quite: null } : { good_at: null },
+      () => sbRpc('agent_good', { p_id: id, p_good: good }));
+  }
+
+  /** One tap counts. The reason and his words are extra, and each saves by itself. */
+  function sayNotQuite(id, { reason = null, words = null } = {}) {
+    const a = actions.find(a => a.id === id);
+    return judge(id, { good_at: null, not_quite_at: a.not_quite_at ?? new Date().toISOString(), not_quite: reason ?? a.not_quite, feedback: words ?? a.feedback },
+      () => sbRpc('agent_not_quite', { p_id: id, p_reason: reason, p_words: words }));
+  }
+  function takeNotQuiteBack(id) {
+    if (askReasonFor === id) askReasonFor = null;
+    return judge(id, { not_quite_at: null, not_quite: null }, () => sbRpc('agent_not_quite', { p_id: id, p_on: false }));
   }
 
   /** "I did it" on what an agent left for him. The strand is tied, and Undo loosens it. */
@@ -3470,10 +3513,14 @@
     list.addEventListener('click', e => {
       if (e.target.closest('[data-open-card]')) { openCard(e.target.closest('.act').dataset.id); return; }
       if (!e.target.closest('a')) e.target.closest('.act-text')?.classList.toggle('is-full'); // long texts are cut in the inbox
+      const why = e.target.closest('[data-reason]');
+      if (why) { sayNotQuite(why.closest('.act').dataset.id, { reason: why.dataset.reason }); return; }
       const btn = e.target.closest('[data-decide]');
       if (!btn) return;
       const row = btn.closest('.act');
       if (btn.dataset.decide === 'good') { sayGood(row.dataset.id); return; }
+      if (btn.dataset.decide === 'take_back') { takeNotQuiteBack(row.dataset.id); return; }
+      if (btn.dataset.decide === 'not_quite') { askReasonFor = row.dataset.id; sayNotQuite(row.dataset.id); return; }
       row.querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
       answer(row.dataset.id, btn.dataset.decide);
     });
@@ -3481,7 +3528,10 @@
       e.preventDefault();
       const id = e.target.closest('.act').dataset.id;
       const text = e.target.querySelector('input').value.trim();
-      if (text) {
+      const row = actions.find(a => a.id === id);
+      if (text && row.not_quite_at && stands(row)) {
+        if (!await sayNotQuite(id, { words: text })) return; // his words are still in the box
+      } else if (text) {
         try {
           await decide(id, 'feedback', text);
           actions.find(a => a.id === id).feedback = text;
@@ -3588,7 +3638,7 @@
     ALLOW_DATA_ATTR: false, FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'], FORBID_ATTR: ['style', 'class', 'id', 'name'],
   };
   Yarn.init({
-    escHtml, webLinks, changesOn, listenHtml, answerHtml, timeAgo, askState, drawRows,
+    escHtml, webLinks, changesOn, listenHtml, answerHtml, verdict, timeAgo, askState, drawRows,
     rows: id => ({ actions: actions.filter(a => a.task_id === id), asks: asks.filter(a => a.task_id === id) }),
     card: readSheet, // with what he just typed
     files: () => sheetFiles.map(f => f.filename),

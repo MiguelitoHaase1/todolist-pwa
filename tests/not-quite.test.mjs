@@ -24,7 +24,8 @@ describe("the two buttons", () => {
     assert.deepEqual(names({ kind: "did", action: "move", status: "applied" }), ["good", "undo"]);
   });
   it("let him change his mind", () => {
-    assert.deepEqual(names({ ...work, not_quite_at: T }), ["good"]);
+    assert.deepEqual(names({ ...work, not_quite_at: T, not_quite: "too long" }), ["good"]);
+    assert.deepEqual(answersFor({ ...work, not_quite_at: T }).map((x) => x[1]), ["Used it", "Say why"]);
     assert.deepEqual(names({ ...work, good_at: T }), ["not_quite"]);
   });
   it("offer the four reasons from the plan, the same as the database takes", () => {
@@ -33,6 +34,9 @@ describe("the two buttons", () => {
 });
 
 describe("after an answer", () => {
+  it("no message on top of the reasons he has to tap", () => {
+    assert.doesNotMatch(between(html, "function sayNotQuite(", "function takeNotQuiteBack("), /toast\(/);
+  });
   it("the row leaves the inbox, but not while he says why", () => {
     const a = { ...work, not_quite_at: T };
     assert.equal(checkedOff(a), true);

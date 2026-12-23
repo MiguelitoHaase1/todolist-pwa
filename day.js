@@ -116,7 +116,7 @@ const Day = (() => {
         rows(`brew_days?select=*&date=in.(${today},${tomorrow})`),
         rows(`brew_answers?select=*&date=gte.${monthAgo}`),
         rows(`tasks?select=id,title,priority,due_date,status,is_next,sort_order,completed_at&or=(status.eq.open,completed_at.gte.${midnight})&order=priority.asc`),
-        rows('agent_lessons?select=*&scope=eq.brew&status=neq.dropped&order=created_at.desc'),
+        rows('agent_lessons?select=*&status=neq.dropped&order=created_at.desc'),
         rows(`brew_feedback?select=*&date=in.(${today},${tomorrow})&order=created_at.desc&limit=10`),
       ]);
       const planned = planDay(days, today, tomorrow);
@@ -172,10 +172,10 @@ const Day = (() => {
 
   function lessonsHtml() {
     const { score, lessons } = state;
-    const list = lessons.map(l => `<div class="day-lesson"><div class="day-title">${esc(l.lesson)}</div><div class="day-why">${esc(l.evidence)}</div>
+    const list = lessons.map(l => `<div class="day-lesson"><div class="day-title">${esc(l.lesson)}</div><div class="day-why">${l.scope === 'brew' ? 'For your day plan' : 'For work on your cards'}. ${esc(l.evidence)}</div>
       <div class="day-acts">${l.status === 'kept' ? '' : `<button data-lesson="kept" data-id="${l.id}">Keep</button>`}<button data-lesson="dropped" data-id="${l.id}">Drop</button></div></div>`).join('');
     const count = score.done + score.swapped >= 5 ? `<p class="day-note">In the last 30 days you finished ${score.done} suggestions and swapped ${score.swapped}.</p>` : '';
-    return `<h2>What it learned from you</h2>${count}${list || '<p class="day-note">Nothing yet. Every Done, every skip and what you say about a plan goes into the next one.</p>'}`;
+    return `<h2>What your agents learned from you</h2>${count}${list || '<p class="day-note">Nothing yet. Every Done, every skip and what you say about a plan goes into the next one. Say “always” or “never” on a card, and that rule shows up here.</p>'}`;
   }
 
   /** "Hey, feedback": he talks, Claude Code on the Mac mini makes a new plan (src/replan.ts in todolist). */

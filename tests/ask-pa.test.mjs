@@ -115,7 +115,7 @@ describe("Good", () => {
     const { answersFor } = block("inbox helpers", "answersFor");
     const names = (a) => answersFor(a).map((x) => x[0]);
     assert.deepEqual(names({ kind: "did", status: "applied" }), ["good", "undo"]);
-    assert.deepEqual(names({ kind: "work", status: "ready" }), ["good"]);
+    assert.deepEqual(names({ kind: "work", status: "ready" }), ["good", "not_quite"]); // since c3e49aae
     assert.deepEqual(names({ kind: "work", status: "working" }), []);
     assert.deepEqual(names({ kind: "suggest", status: "pending" }), ["accept", "reject"]);
     assert.deepEqual(names({ kind: "did", status: "undone" }), []);
