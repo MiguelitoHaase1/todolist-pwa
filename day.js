@@ -3,7 +3,8 @@
  *
  * Michael: "the planning first, recap second tab", "super simple", "clear which are
  * actual hardcore meetings and which ones are proposed actions", and "tap through
- * suggestions so it improves".
+ * suggestions so it improves". 2026-12-23: it opens with the goal of the day and what kind
+ * of day it is, then reads as a to-do list, and says why the rest of the list waits.
  *
  * A planning run saves one row per day (`td brew save`). A suggestion counts as right
  * until he says otherwise: he taps Done or "Something else", never Yes (22 Dec). Both
@@ -20,8 +21,8 @@ const Day = (() => {
   ];
 
   /** Without a plan the page still answers "what matters most": the top of today's column. */
-  function dayFromTasks(tasks, today, answers = {}) {
-    const due = tasks.filter(t => t.status === 'open' && answers[t.id]?.answer !== 'no' && t.due_date && t.due_date <= today)
+  function dayFromTasks(tasks, today) {
+    const due = tasks.filter(t => t.status === 'open' && t.due_date && t.due_date <= today)
       .sort((a, b) => (b.is_next === true) - (a.is_next === true) || (a.priority ?? 3) - (b.priority ?? 3));
     if (!due.length) return [];
     return [{ main: true, options: due.slice(0, 3).map(t => ({ task_id: t.id, title: t.title, due: t.due_date, why: '' })) }];
@@ -64,20 +65,11 @@ const Day = (() => {
     return slot.options.filter(o => answers[o.task_id]?.answer === 'no' && tasks.some(t => t.id === o.task_id && t.status === 'open'));
   }
 
-  /**
-   * "Sometimes I just want to roll without choosing" (22 Dec): the one thing for now.
-   * What the calendar has on, else the most important one once its time has come,
-   * else the first that is still open. Returns { now, meeting: the next one }.
-   */
-  function rolling(day, answers, tasks, clock) {
-    const line = timeline(day);
-    const meeting = line.find(x => x.type === 'fixed' && x.start > clock) ?? null;
-    const running = line.filter(x => x.type !== 'slot' && x.start <= clock && clock < x.end);
-    const on = running.findLast(x => x.type === 'fixed') ?? running.at(-1); // a call during lunch wins
-    if (on) return { now: on, meeting };
-    const open = [...line.filter(x => x.type === 'slot'), ...day.slots.filter(s => !s.start)]
-      .map(s => ({ ...s, type: 'slot', ...current(s, answers, tasks) })).filter(s => s.state === 'open');
-    return { now: open.find(s => s.main && s.start <= clock) ?? open[0] ?? null, meeting };
+  /** What is due but not in the day: neither shown in a slot nor skipped there. */
+  function leftOut(day, answers, tasks, date) {
+    const shown = new Set(day.slots.map(s => current(s, answers, tasks)?.task.id));
+    return tasks.filter(t => t.status === 'open' && t.due_date && t.due_date <= date && !shown.has(t.id) && answers[t.id]?.answer !== 'no')
+      .sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3));
   }
 
   /** Where his last words about this plan stand: null | 'busy' | 'failed' | 'answered'. */
@@ -95,8 +87,6 @@ const Day = (() => {
   let state = null; // { today, planDate, day (today's recap), plan, answers, tasks, lessons, score, said (his last words about this plan) }
   let failed = false;
   let saying = false; // the box for them is open
-  const ROLL = 'day-roll'; // the date he said "just roll" for: it holds that whole day
-  const isRolling = () => localStorage.getItem(ROLL) === state.planDate;
   const root = () => document.getElementById('day');
   const now = () => new Date();
   const localDate = d => d.toLocaleDateString('sv-SE');
@@ -154,24 +144,25 @@ const Day = (() => {
     const asked = why ? `<div class="day-asked">Why skip “${esc(why.title)}”?
       <div class="day-acts">${REASONS.map(r => `<button data-why="${r.key}" data-task="${why.task_id}">${r.key === 'tomorrow' && ahead() ? 'Move a day later' : r.label}</button>`).join('')}</div></div>` : '';
     const back = skipped(slot, state.answers, state.tasks).map(o => `<div class="day-skipped"><span>Skipped “${esc(state.tasks.find(t => t.id === o.task_id).title)}”</span><button data-back="${o.task_id}">Bring back</button></div>`).join('');
-    if (!at) return { cls: 'is-suggested', html: `<div class="day-note">Nothing more to suggest here. The time is yours.</div>${asked}${back}` };
+    if (!at) return { cls: 'is-todo', html: `<div class="day-note">Nothing more to suggest here. The time is yours.</div>${asked}${back}` };
     const { option, task, state: is } = at;
-    const tag = is === 'done' ? 'Done' : slot.main ? 'Suggestion · most important' : 'Suggestion';
     return {
       id: task.id,
-      cls: is === 'done' ? 'is-yes is-done' : 'is-suggested',
-      html: `<div class="day-tag">${tag}</div>
-        <div class="day-title">${esc(task.title)}</div>
-        ${is === 'done' ? '' : `${option.why ? `<div class="day-why">${esc(option.why)}</div>` : ''}
-        <div class="day-acts"><button class="is-first" data-done="${task.id}">Done</button><button data-no="${i}">Something else</button></div>`}${asked}${back}`,
+      cls: `is-todo${is === 'done' ? ' is-done' : ''}`,
+      html: `${todoHtml(task, is === 'done' ? '' : `${option.why ? `<div class="day-why">${esc(option.why)}</div>` : ''}
+        <div class="day-acts is-quiet"><button data-no="${i}">Something else</button></div>`)}${asked}${back}`,
     };
   }
+
+  /** One line of the to-do list: a box to tick, the title, and what belongs under it. */
+  const todoHtml = (task, under = '') => `<div class="day-todo"><button class="day-tick" data-done="${task.id}" aria-label="Done: ${esc(task.title)}"${task.status === 'done' ? ' disabled' : ''}></button>
+    <div class="day-text"><div class="day-title">${esc(task.title)}</div>${under}</div></div>`;
 
   function rowHtml(item) {
     const past = !ahead() && item.end <= clock(now()) ? ' is-past' : '';
     if (item.type === 'slot') {
       const { cls, html, id } = slotHtml(item, state.plan.slots.findIndex(s => s.start === item.start));
-      return `<div class="day-row ${cls}${past}${item.main ? ' is-main' : ''}"><time>${item.start}</time><div class="day-box"${id ? ` data-card="${id}"` : ''}>${html}</div></div>`;
+      return `<div class="day-row ${cls}${item.main ? ' is-main' : ''}"><time>${item.start}</time><div class="day-box"${id ? ` data-card="${id}"` : ''}>${html}</div></div>`;
     }
     const link = item.link ? `<a href="${esc(item.link)}" target="_blank" rel="noopener">Join</a>` : '';
     return `<div class="day-row is-${item.type === 'fixed' ? 'fixed' : 'routine'}${past}"><time>${item.start}</time><div class="day-box">
@@ -187,8 +178,6 @@ const Day = (() => {
     return `<h2>What it learned from you</h2>${count}${list || '<p class="day-note">Nothing yet. Every Done, every skip and what you say about a plan goes into the next one.</p>'}`;
   }
 
-  const ROLL_BUTTON = '<button class="is-first" data-roll>Just roll</button>';
-
   /** "Hey, feedback": he talks, Claude Code on the Mac mini makes a new plan (src/replan.ts in todolist). */
   function sayHtml() {
     const { said } = state;
@@ -199,46 +188,31 @@ const Day = (() => {
       <div class="day-acts"><button class="is-first" data-say>Make a new plan</button><button data-say-close>Cancel</button></div></div>`;
     const answer = is === 'failed' ? `<p class="day-quote">“${esc(said.words)}”</p><p>That didn’t give a new plan. The old one still stands.</p>`
       : is === 'answered' ? `<p class="day-quote">“${esc(said.words)}”</p><p>${said.undone_at ? 'You went back to the plan from before.' : esc(said.reply)}</p>` : '';
-    return `<div class="day-say${answer ? '' : ' is-quiet'}" aria-live="polite">${answer}<div class="day-acts">${answer ? '' : ROLL_BUTTON}<button data-say-open>${answer ? 'Say more' : 'Change this plan'}</button>
+    return `<div class="day-say${answer ? '' : ' is-quiet'}" aria-live="polite">${answer}<div class="day-acts"><button data-say-open>${answer ? 'Say more' : 'Change this plan'}</button>
       ${is === 'failed' ? '<button data-say-again>Try again</button>' : is === 'answered' && said.before && !said.undone_at ? '<button data-say-undo>Back to the old plan</button>' : ''}</div></div>`;
   }
 
   const dateHtml = date => `<p class="day-tag day-date">${new Date(`${date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>`;
 
-  /** Without a plan the next thing is the new top of today's column, less what he skipped. */
-  const rollDay = () => state.planned ? state.plan : { events: [], slots: dayFromTasks(state.tasks, state.today, state.answers) };
-
-  /** One thing, one button. The rest of the day waits behind "Show the whole day". */
-  function rollHtml() {
-    const { now: it, meeting } = rolling(rollDay(), state.answers, state.tasks, ahead() ? '' : clock(now()));
-    const card = !it ? '<h1 class="day-top">That’s everything. The rest of the day is yours.</h1>'
-      : it.type === 'slot' ? `<div class="is-yes is-main"><div class="day-box day-main" data-card="${it.task.id}">
-        <div class="day-tag">${ahead() ? `First tomorrow · ${it.start}` : it.start > clock(now()) ? `Next · ${it.start}` : 'Now'}</div>
-        <div class="day-title">${esc(it.task.title)}</div>${it.option.why ? `<div class="day-why">${esc(it.option.why)}</div>` : ''}
-        <div class="day-acts"><button class="is-first" data-done="${it.task.id}">Done</button></div></div></div>`
-      : `<div class="is-${it.type}"><div class="day-box day-main"><div class="day-tag">Now · until ${it.end}${it.place ? ` · ${esc(it.place)}` : ''}</div>
-        <div class="day-title">${esc(it.title)}</div>${it.link ? `<a href="${esc(it.link)}" target="_blank" rel="noopener">Join</a>` : ''}</div></div>`;
-    return `${dateHtml(state.planDate)}${card}
-      ${meeting ? `<p class="day-note day-then">In your calendar at ${meeting.start}: ${esc(meeting.title)}</p>` : ''}
-      <div class="day-acts"><button data-roll-stop>Show the whole day</button></div>`;
-  }
-
   function planHtml() {
-    if (isRolling()) return rollHtml();
     const { plan, planned } = state;
     const mainAt = plan.slots.findIndex(s => s.main);
     const main = plan.slots[mainAt];
     const at = main && current(main, state.answers, state.tasks);
     const line = timeline(plan).map(rowHtml).join('');
-    // The top only names it. Its time and buttons are in the day below, at one place.
-    // Without a plan there is no day below, so the whole card stands here.
-    const top = !main ? `<p class="day-note">Nothing on your list has to happen ${ahead() ? 'tomorrow' : 'today'}.</p>`
-      : main.start ? (at ? `<p class="day-tag">Most important ${ahead() ? 'tomorrow' : 'today'}</p><h1 class="day-top${at.state === 'done' ? ' is-done' : ''}">${esc(at.task.title)}</h1>` : '')
-      : (({ cls, html, id }) => `<div class="${cls}"><div class="day-box day-main"${id ? ` data-card="${id}"` : ''}>${html}</div></div>`)(slotHtml(main, mainAt));
-    return `${dateHtml(state.planDate)}${top}
-      ${sayState(state.said, Date.now()) && !saying ? `<div class="day-acts">${ROLL_BUTTON}</div>` : ''}${sayHtml()}
-      ${line ? `<h2>${ahead() ? 'Your day tomorrow' : 'Your day'}</h2>${line}` : ''}
-      ${planned ? '' : '<p class="day-note" style="margin-top:20px">No plan was made for today, so this is the top of your board. Your calendar isn’t in it.</p>'}
+    const day = ahead() ? 'tomorrow' : 'today';
+    const { goal, about, left_out } = plan.brief ?? {};
+    // A plan from before 23 Dec has no goal of its own: its main task stands in.
+    const top = goal ? `<p class="day-tag">Most important ${day}</p><h1 class="day-top">${esc(goal)}</h1><p class="day-about">${esc(about)}</p>`
+      : at ? `<p class="day-tag">Most important ${day}</p><h1 class="day-top${at.state === 'done' ? ' is-done' : ''}">${esc(at.task.title)}</h1>`
+      : main ? '' : `<p class="day-note">Nothing on your list has to happen ${day}.</p>`;
+    const alone = main && !main.start ? (({ cls, html, id }) => `<div class="${cls} day-box"${id ? ` data-card="${id}"` : ''}>${html}</div>`)(slotHtml(main, mainAt)) : '';
+    const rest = leftOut(plan, state.answers, state.tasks, state.planDate);
+    return `${dateHtml(state.planDate)}${top}${sayHtml()}
+      ${line || alone ? `<h2>To do ${day}</h2>${line}${alone}` : ''}
+      ${rest.length ? `<h2>${planned ? 'Not in the plan' : 'Also on your list'}</h2>${planned && left_out ? `<p class="day-about is-first">${esc(left_out)}</p>` : ''}
+        <div class="day-rest is-todo">${rest.map(t => `<div data-card="${t.id}">${todoHtml(t)}</div>`).join('')}</div>` : ''}
+      ${planned ? '' : '<p class="day-note" style="margin-top:20px">No plan was made for today, so this is your board. Your calendar isn’t in it.</p>'}
       ${lessonsHtml()}`;
   }
 
@@ -302,9 +276,6 @@ const Day = (() => {
     app.toast('Back in your plan.');
   }
 
-  // "Now" moves with the clock while he rolls, also when he leaves the page open.
-  setInterval(() => { if (state && tab === 'plan' && isRolling() && !document.hidden && !root().querySelector('button:disabled')) draw({ byItself: true }); }, 60_000);
-
   let watching = null;
   /** While a new plan is being made: look every few seconds, then show it. */
   function watch() {
@@ -350,7 +321,7 @@ const Day = (() => {
   }
   /** Finishes the to-do itself, as ✓ on the board does. Doing a suggestion is the yes the next plan learns from. */
   async function finish(id) {
-    const slot = [...state.plan.slots, ...rollDay().slots].find(s => current(s, state.answers, state.tasks)?.task.id === id);
+    const slot = state.plan.slots.find(s => current(s, state.answers, state.tasks)?.task.id === id);
     const before = state.answers[id];
     await change(id, { status: 'done' }, 'status_changed', '✓ Done, also on your board', slot && (() => putBack(id, before)));
     if (slot) await save(state.tasks.find(t => t.id === id), slot.start, 'yes').catch(err => console.error(err)); // the tick is what counts
@@ -390,10 +361,6 @@ const Day = (() => {
     const d = btn.dataset;
     if ('sayOpen' in d) { saying = true; draw(); document.getElementById('day-words').focus(); return; }
     if ('sayClose' in d) { saying = false; draw(); return; }
-    if ('roll' in d || 'rollStop' in d) {
-      if ('roll' in d) localStorage.setItem(ROLL, state.planDate); else localStorage.removeItem(ROLL);
-      draw(); root().scrollTop = 0; return;
-    }
     const job = 'say' in d ? () => say(document.getElementById('day-words').value.trim())
       : 'sayAgain' in d ? () => say(state.said.words)
       : 'sayUndo' in d ? oldPlan
@@ -405,9 +372,10 @@ const Day = (() => {
       : d.lesson ? () => judge(d.id, d.lesson)
       : 'saveRecap' in d ? saveRecap : null;
     if (!job) return;
-    btn.closest('.day-acts, .day-skipped').querySelectorAll('button').forEach(b => { b.disabled = true; }); // no double taps
+    const group = btn.closest('.day-acts, .day-skipped')?.querySelectorAll('button') ?? [btn];
+    group.forEach(b => { b.disabled = true; }); // no double taps
     job().catch(err => { console.error(err); app.toast('Not saved. Try again.'); draw(); })
-      .finally(() => { if (btn.isConnected) btn.closest('.day-acts, .day-skipped').querySelectorAll('button').forEach(b => { b.disabled = false; }); });
+      .finally(() => { if (btn.isConnected) group.forEach(b => { b.disabled = false; }); });
   }
 
   return {
