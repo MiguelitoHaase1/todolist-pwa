@@ -79,13 +79,14 @@ describe("sending it", () => {
     assert.match(send(), /delete askDrafts\[/);
   });
   it("two cards sending at once each keep their own id", () => {
-    assert.match(send(), /const attempt = askTries\[id\] = tryId\(askTries\[id\]/);
+    assert.match(send(), /const attempt = askTries\[key\] = tryId\(askTries\[key\]/);
     assert.match(send(), /p_id: attempt\.id/);
   });
   it("the button says Discord, and the link names the channel", () => {
     assert.match(html, /id="edit-ask-send" disabled>Send to Discord</);
     assert.match(fn("function showSheetAsks("), /Open in #\$\{escHtml\(a\.channel \?\? 'pa'\)\}/);
-    assert.match(fn("async function fetchAsks("), /,channel/);
+    assert.match(fn("async function fetchAsks("), /ASK_COLUMNS/);
+    assert.match(html, /ASK_COLUMNS = '[^']*,channel,thread'/);
     assert.doesNotMatch(html, /your PA/);
   });
   it("a prompt that never started can be used again", () => {
@@ -121,7 +122,8 @@ describe("Good", () => {
     assert.deepEqual(names({ kind: "did", status: "applied", good_at: good }), ["undo"]);
   });
   it("comes along with the list", () => {
-    assert.match(fn("async function fetchInbox("), /good_at/);
+    assert.match(fn("async function fetchInbox("), /ACTION_COLUMNS/);
+    assert.match(html, /ACTION_COLUMNS = '[^']*,good_at,/);
   });
 });
 

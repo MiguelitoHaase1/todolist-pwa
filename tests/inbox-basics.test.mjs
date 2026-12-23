@@ -59,13 +59,10 @@ describe("to the card", () => {
   it("every row whose card is on the board has the button", () => {
     assert.match(fn("function actionHtml("), /data-open-card[\s\S]*Open card/);
   });
-  it("closes the inbox, and opens the card with that change on top", () => {
+  it("closes the inbox, and opens the card in the thread of that change", () => {
     const f = fn("function openCard(");
     assert.match(f, /closeInbox\(\)[\s\S]*openEditModal\(a\.task_id, a\.id\)/);
-    const list = block("card mark helpers", "cardActions").cardActions(
-      Array.from({ length: 9 }, (_, i) => ({ id: `h${i}`, task_id: "t", status: "applied", card_seen_at: "x", created_at: `2026-12-0${i + 1}T10:00:00Z` })), "t", new Set(["h0"]));
-    assert.equal(list[0].id, "h0");
-    assert.equal(list.length, 4);
+    assert.match(fn("function openEditModal("), /if \(actionId\) Yarn\.open\(actionId\)/, "straight to its thread");
   });
 });
 
@@ -97,7 +94,7 @@ describe("what the row claims is what happened", () => {
   });
   it("never shows new rows next to old tasks", () => {
     const load = fn("async function loadTasks(");
-    assert.ok(load.indexOf("actions = rows") > load.indexOf("saves !== savesBefore"));
+    assert.ok(load.indexOf("actions = withOlder(rows") > load.indexOf("saves !== savesBefore"));
   });
   it("says so when he closed the card himself a moment ago", () => {
     assert.match(fn("async function closeTask("), /a\.tasks\.status = status/);

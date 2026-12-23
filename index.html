@@ -203,7 +203,6 @@
     .inbox-list .act-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }
     .inbox-list .act-text.is-full { display: block; }
     .act-changed a { color: inherit; text-underline-offset: 3px; }
-    #edit-work summary { color: var(--text-secondary); font: 400 12px/32px var(--mono); cursor: pointer; }
     .act-changed b { font: 400 12px/1.6 var(--mono); color: var(--text-secondary); display: block; }
 
     #board {
@@ -844,6 +843,7 @@
   </style>
   <link rel="stylesheet" href="/day.css" />
   <link rel="stylesheet" href="/player.css" />
+  <link rel="stylesheet" href="/yarn.css" />
   <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" integrity="sha384-zbcZAIxlvJtNE3Dp5nxLXdXtXyxwOdnILY1TDPVmKFhl4r4nSUG1r8bcFXGVa4Te" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
 </head>
@@ -916,7 +916,7 @@
       <button type="button" class="modal-x" id="edit-close" title="Close" aria-label="Close">&times;</button>
     </div>
     <div class="field" id="edit-work-field" hidden>
-      <label>From your agents</label>
+      <label>Threads</label>
       <div id="edit-work"></div>
     </div>
     <div class="field">
@@ -959,6 +959,18 @@
     </div>
     <button class="btn-drop" id="edit-drop">Drop this task</button>
   </div>
+</div>
+
+<!-- One thread of a card, opened from its yarn (9ef54b09) -->
+<div id="thread" role="dialog" aria-modal="true" aria-labelledby="thread-name" hidden>
+  <section class="yt-panel">
+    <div class="yt-bar"><button type="button" id="thread-back">‹ Back to the card</button><button type="button" class="header-btn" id="thread-copy">Copy context</button></div>
+    <div id="thread-list"></div>
+    <div class="yt-answer">
+      <textarea id="thread-ask" maxlength="1500" rows="1" placeholder="Answer in this thread" aria-label="Answer in this thread"></textarea>
+      <div class="ask-send"><span id="thread-ask-note"></span><button type="button" class="header-btn primary" id="thread-ask-send" disabled>Send</button></div>
+    </div>
+  </section>
 </div>
 
 <!-- Done note (2026-12-05): optional "what happened?" after ✓. Free text, built
@@ -1009,6 +1021,7 @@
 
 <script src="/day.js"></script>
 <script src="/player.js"></script>
+<script src="/yarn.js"></script>
 <script>
   // ── Config ──────────────────────────────────────────────────────────────
   const SB_URL = 'https://xwxsrsybllifbivhgojl.supabase.co';
@@ -2369,7 +2382,7 @@
     if (!editingId) return '';
     const task = tasks.find(t => t.id === editingId);
     if (!task) { // done, dropped or taken off the board
-      if (askDrafts[editingId]?.trim()) return 'This task just left the board. Send what you wrote now, Save doesn\'t keep that.';
+      if (hasDraft(askDrafts, editingId)) return 'This task just left the board. Send what you wrote now, Save doesn\'t keep that.';
       if (Object.keys(sheetEdits(sheetOpened, readSheet())).length) return 'This task just left the board. Save still keeps what you wrote.';
       closeSheet();
       return 'This task just left the board.';
@@ -2402,6 +2415,8 @@
     markCardSeen(taskId);
     document.getElementById('edit-modal').classList.add('open');
     showSheetFiles(taskId);
+    Yarn.close();
+    if (actionId) Yarn.open(actionId); // from a notification straight to its thread
   }
 
   /** The change as he reads it, without the fields the agent sent but didn't change. */
@@ -2438,27 +2453,54 @@
     if (reason && again?.closest('.act').dataset.id === reason.id) { again.value = reason.text; if (reason.active) again.focus(); }
   }
 
-  /** The top of the sheet: what agents did on this card, the new things marked. */
+  /** The top of the sheet: the card's threads as yarn, the new things marked. */
   async function showSheetActions(taskId, actionId = null) {
-    if (taskId !== sheetNewsFor) sheetNews = new Set(actionId ? [actionId] : []);
+    const opened = taskId !== sheetNewsFor;
+    if (opened) sheetNews = new Set(actionId ? [actionId] : []);
     sheetNewsFor = taskId; // what was new stays marked while the sheet is open
     for (const a of actions) if (taskId && a.task_id === taskId && isNewOnCard(a)) sheetNews.add(a.id);
-    const list = taskId ? cardActions(actions, taskId, sheetNews) : [];
-    const draw = () => {
-      const rows = which => which.map(a => actionHtml(a, sheetNews.has(a.id))).join('');
-      const onTop = a => sheetNews.has(a.id) || a.kind === 'work';
-      const earlier = list.filter(a => !onTop(a));
-      drawRows(document.getElementById('edit-work'), rows(list.filter(onTop))
-        + (earlier.length ? `<details><summary>Earlier (${earlier.length})</summary>${rows(earlier)}</details>` : ''));
-    };
-    document.getElementById('edit-work-field').hidden = list.length === 0;
-    draw();
+    document.getElementById('edit-work-field').hidden = !taskId;
+    Yarn.draw(taskId, sheetNews);
+    if (!taskId || !SB_URL) return;
+    if (opened) await loadWholeCard(taskId);
+    const list = actions.filter(a => a.task_id === taskId);
     // The link is fetched now, so a tap on Listen can start the sound at once.
-    if (SB_URL) for (const a of list) if (a.audio_path) Player.ready(a.audio_path).catch(() => {});
+    for (const a of list) if (a.audio_path) Player.ready(a.audio_path).catch(() => {});
     await loadDetails(list);
-    if (SB_URL && taskId && editingId === taskId) draw();
+    if (editingId === taskId) Yarn.draw(taskId, sheetNews);
     Player.draw();
   }
+
+  /** The general lists stop at the newest rows. A thread needs its beginning too. */
+  async function loadWholeCard(taskId) {
+    const get = async (table, columns) => {
+      const res = await sbFetch(`${SB_URL}/rest/v1/${table}?select=${columns}&task_id=eq.${taskId}&order=created_at.desc`, { headers: sbHeaders() });
+      if (!res.ok) throw new Error(`Threads failed: ${res.status}`);
+      return res.json();
+    };
+    try {
+      const [acts, sent] = await Promise.all([get('agent_actions', ACTION_COLUMNS), get('task_asks', ASK_COLUMNS)]);
+      actions = withOlder(actions, acts);
+      asks = withOlder(asks, sent);
+    } catch (err) { console.error(err); toast('Could not load all of this card\'s threads. The newest are here.'); }
+  }
+
+  // --- thread helpers ---
+  /** The list, plus the rows it didn't have. */
+  function withOlder(list, more) {
+    const have = new Set(list.map(x => x.id));
+    return [...list, ...more.filter(x => !have.has(x.id))];
+  }
+
+  /** The open card's rows from before the fresh list begins. A newer one that isn't in it was taken away. */
+  function olderOnCard(ours, fresh, taskId) {
+    return ours.filter(x => taskId && x.task_id === taskId && x.created_at < fresh.at(-1)?.created_at);
+  }
+
+  /** What he wrote and hasn't sent is kept by card, or by card and thread. */
+  const draftKey = (taskId, thread) => thread ? `${taskId} ${thread}` : taskId;
+  const hasDraft = (drafts, taskId) => Object.entries(drafts).some(([key, words]) => (key === taskId || key.startsWith(`${taskId} `)) && words.trim());
+  // --- end thread helpers ---
 
   function dropMark(taskId) {
     if (!cardMarks.has(taskId)) document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
@@ -2629,6 +2671,7 @@
   // with what he typed still there.
   function closeSheet() {
     document.getElementById('edit-modal').classList.remove('open');
+    Yarn.close();
     editingId = null;
     creatingDate = null;
     creatingCrm = null;
@@ -2838,7 +2881,7 @@
     const task = tasks.find(t => t.id === editingId) ?? sheetTask;
     const updates = sheetEdits(sheetOpened, readSheet());
 
-    const unsent = askDrafts[task.id]?.trim() ? ' What you wrote for Discord isn\'t sent yet.' : '';
+    const unsent = hasDraft(askDrafts, task.id) ? ' What you wrote for Discord isn\'t sent yet.' : '';
 
     closeSheet();
     const saved = saveEdits(task, updates);
@@ -2927,22 +2970,24 @@
   const sending = new Set(); // cards whose prompt is on the line, no double taps
   let askTimer;
 
+  const ASK_COLUMNS = 'id,task_id,words,created_at,claimed_at,posted_at,link,error,channel,thread';
   async function fetchAsks() {
     if (!SB_URL || !SB_KEY) return asks;
     try {
-      const res = await sbFetch(`${SB_URL}/rest/v1/task_asks?select=id,task_id,words,created_at,claimed_at,posted_at,link,error,channel&order=created_at.desc&limit=50`, { headers: sbHeaders() });
+      const res = await sbFetch(`${SB_URL}/rest/v1/task_asks?select=${ASK_COLUMNS}&order=created_at.desc&limit=50`, { headers: sbHeaders() });
       if (!res.ok) throw new Error(`Asks failed: ${res.status}`);
       return await res.json();
     } catch (err) { console.error(err); return null; }
   }
 
+  /** Where Continue can go, and a prompt that failed. All the others are in the yarn. */
   function showSheetAsks() {
     const now = new Date();
     const back = document.getElementById('edit-continue');
     const channels = editingId ? continueChannels(actions, editingId) : [];
     back.hidden = channels.length === 0;
     back.innerHTML = channels.map(c => `<button type="button" class="header-btn" data-continue="${escHtml(c)}"${sending.has(editingId) ? ' disabled' : ''}>Continue in #${escHtml(c)}</button>`).join('');
-    document.getElementById('edit-asks').innerHTML = asks.filter(a => a.task_id === editingId).slice(0, 3).map(a => `
+    document.getElementById('edit-asks').innerHTML = asks.filter(a => a.task_id === editingId).slice(0, 3).filter(a => a.error).map(a => `
       <div class="ask-line">
         <div class="ask-words${a.error ? ' is-full' : ''}">${escHtml(a.words)}</div>
         <div class="act-meta">${escHtml(askState(a, actions, now).text)} · ${timeAgo(a.created_at, now)}${webLinks([{ url: a.link }]).map(l => ` · <a href="${escHtml(l.url)}" target="_blank" rel="noopener noreferrer">Open in #${escHtml(a.channel ?? 'pa')}</a>`).join('')}</div>
@@ -2951,18 +2996,27 @@
   }
 
   const ASK_NOTE = 'A router picks the channel. That session reads this card and starts right away.';
-  function readyToSend(note = ASK_NOTE) {
-    document.getElementById('edit-ask-send').disabled = sending.has(editingId) || !document.getElementById('edit-ask').value.trim();
-    for (const b of document.querySelectorAll('#edit-continue button')) b.disabled = sending.has(editingId); // no double taps
-    document.getElementById('edit-ask-note').textContent = note;
+  function readyToSend(note = null) {
+    const busy = sending.has(editingId);
+    const to = Yarn.name() && Yarn.channel();
+    for (const [box, says] of [['edit-ask', ASK_NOTE], ['thread-ask', to ? `Goes to #${to}, on this thread.` : 'A router picks the channel.']]) {
+      document.getElementById(`${box}-send`).disabled = busy || !document.getElementById(box).value.trim();
+      document.getElementById(`${box}-note`).textContent = note ?? says;
+    }
+    for (const b of document.querySelectorAll('#edit-continue button')) b.disabled = busy; // no double taps
   }
 
-  /** channel: Continue names it, so the router is skipped. Without words of his, Continue says CONTINUE_WORDS. */
-  async function sendAsk(channel = null) {
+  /**
+   * channel: Continue names it, so the router is skipped. Without words of his, Continue says CONTINUE_WORDS.
+   * thread: he answered inside that thread, so it goes on there and the card stays open.
+   */
+  async function sendAsk(channel = null, thread = null) {
     const id = editingId;
-    const words = document.getElementById('edit-ask').value.trim() || (channel ? CONTINUE_WORDS : '');
+    const box = document.getElementById(thread ? 'thread-ask' : 'edit-ask');
+    const words = box.value.trim() || (channel && !thread ? CONTINUE_WORDS : '');
     if (!id || !words || sending.has(id)) return;
-    const attempt = askTries[id] = tryId(askTries[id], words, () => crypto.randomUUID());
+    const key = draftKey(id, thread);
+    const attempt = askTries[key] = tryId(askTries[key], words, () => crypto.randomUUID());
     let problem = 'Your changes to the card didn\'t save, so nothing was sent. Try again.';
     sending.add(id);
     readyToSend('Sending…');
@@ -2976,29 +3030,34 @@
         if (editingId === id) sheetOpened = { ...sheetOpened, ...form };
       }
       problem = null;
-      const ask = SB_URL ? await sbRpc('ask_pa', { p_id: attempt.id, p_task_id: id, p_words: words, ...(channel ? { p_channel: channel } : {}) })
-        : { id: attempt.id, task_id: id, words, channel, created_at: new Date().toISOString() };
+      const ask = SB_URL ? await sbRpc('ask_pa', { p_id: attempt.id, p_task_id: id, p_words: words, ...(channel ? { p_channel: channel } : {}), ...(thread ? { p_thread: thread } : {}) })
+        : { id: attempt.id, task_id: id, words, channel, thread, created_at: new Date().toISOString() };
       asks = [ask, ...asks.filter(a => a.id !== ask.id)];
     } catch (err) {
       console.error(err);
       sending.delete(id);
-      if (editingId === id) readyToSend(problem ?? `Not sent: ${err.message}`);
+      if (editingId === id && Yarn.name() === thread) readyToSend(problem ?? `Not sent: ${err.message}`);
       else toast(escHtml(`Discord didn't get it: ${err.message}`));
       return;
     }
     sending.delete(id);
-    delete askTries[id];
+    delete askTries[key];
     // He can have typed on while it was on the line. That stays, and so does the card.
-    const more = askDrafts[id]?.trim() !== words;
-    if (!more) delete askDrafts[id];
-    if (editingId === id) {
+    const more = askDrafts[key]?.trim() !== words;
+    if (!more) delete askDrafts[key];
+    if (editingId === id && thread) {
+      if (!more && Yarn.name() === thread) { box.value = ''; Yarn.grow(); }
+      showSheetActions(id);
+      readyToSend();
+    } else if (editingId === id) {
       if (!more) document.getElementById('edit-ask').value = '';
       if (more || Object.keys(sheetEdits(sheetOpened, readSheet())).length) { readyToSend(); showSheetAsks(); }
       else closeSheet();
     }
     sortOutCards();
     buildBoard();
-    toast(channel ? `<span class="toast-action">Sent to #${escHtml(channel)}.</span> It picks up from this card and waits for you there.`
+    toast(thread ? `<span class="toast-action">Sent${channel ? ` to #${escHtml(channel)}` : ''}.</span> The answer lands in this thread.`
+      : channel ? `<span class="toast-action">Sent to #${escHtml(channel)}.</span> It picks up from this card and waits for you there.`
       : '<span class="toast-action">Sent to Discord.</span> The result lands on this card.');
     watchAsks();
   }
@@ -3010,9 +3069,10 @@
     askTimer = setTimeout(async () => {
       if (document.visibilityState === 'visible' && !isBusy()) {
         const [rows, sent] = await Promise.all([fetchInbox(), fetchAsks()]);
-        const looks = (list, says) => JSON.stringify(list.map(says));
-        const news = (rows && looks(rows, a => [a.id, a.status, a.title]) !== looks(actions, a => [a.id, a.status, a.title]))
-          || (sent && looks(sent, a => askState(a, rows ?? actions, new Date()).text) !== looks(asks, a => askState(a, actions, new Date(loadedAt)).text));
+        // Row by row: with a card open, ours can hold older rows too.
+        const differs = (fresh, ours, says) => fresh?.some(x => { const old = ours.find(o => o.id === x.id); return !old || says(x, true) !== says(old, false); });
+        const news = differs(rows, actions, a => JSON.stringify([a.status, a.title, a.thread, a.needs]))
+          || differs(sent, asks, (a, isFresh) => (a.thread ?? '') + askState(a, isFresh ? rows ?? actions : actions, isFresh ? new Date() : new Date(loadedAt)).text);
         if (news) await loadTasks({ byItself: true }); // only then, a redraw can get in the way of his scrolling
       }
       watchAsks();
@@ -3027,18 +3087,29 @@
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAsk(); }
   });
   document.getElementById('edit-ask-send').addEventListener('click', () => sendAsk());
+  const answerThread = () => sendAsk(Yarn.channel(), Yarn.name());
+  document.getElementById('thread-ask').addEventListener('input', e => {
+    askDrafts[draftKey(editingId, Yarn.name())] = e.target.value;
+    readyToSend();
+  });
+  document.getElementById('thread-ask').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); answerThread(); }
+  });
+  document.getElementById('thread-ask-send').addEventListener('click', answerThread);
   document.getElementById('edit-continue').addEventListener('click', e => {
     const channel = e.target.closest('[data-continue]')?.dataset.continue;
     if (channel) sendAsk(channel);
   });
   document.getElementById('edit-asks').addEventListener('click', e => {
     const again = asks.find(a => a.id === e.target.closest('[data-again]')?.dataset.again);
-    if (!again) return;
-    const box = document.getElementById('edit-ask');
-    box.value = [box.value.trim(), again.words].filter(Boolean).join('\n\n'); // what he was writing stays
+    if (again) putInBox('edit-ask', again.words);
+  });
+  function putInBox(id, words) {
+    const box = document.getElementById(id);
+    box.value = [box.value.trim(), words].filter(Boolean).join('\n\n'); // what he was writing stays
     box.dispatchEvent(new Event('input', { bubbles: true }));
     box.focus();
-  });
+  }
 
   // ── Inbox (84430bc4) ────────────────────────────────────────────────────
   // Agents act first and he undoes. Changes, undo and the rules about asking
@@ -3073,9 +3144,13 @@
     return [...(a.good_at ? [] : [['good', 'Good', '']]), ...(a.kind === 'work' ? [] : [['undo', 'Undo', '']])];
   }
 
+  function isUrl(url) {
+    try { return !!new URL(url); } catch { return false; }
+  }
+
   function webLinks(links) {
     return (Array.isArray(links) ? links : [])
-      .filter(l => l && /^https?:\/\//i.test(l.url))
+      .filter(l => l && /^https?:\/\//i.test(l.url) && isUrl(l.url))
       .map(l => ({ label: l.label || new URL(l.url).hostname, url: l.url }));
   }
 
@@ -3095,14 +3170,6 @@
   /** News on the card itself. Looking in the inbox clears the bell, not this. */
   function isNewOnCard(a) {
     return !a.card_seen_at && ['applied', 'ready', 'pending'].includes(a.status);
-  }
-
-  /** What agents did on one card: everything new, then the latest, four in all unless more is new. */
-  function cardActions(actions, taskId, onTop = new Set()) {
-    const here = actions.filter(a => a.task_id === taskId).sort((x, y) => y.created_at.localeCompare(x.created_at));
-    const first = a => isNewOnCard(a) || onTop.has(a.id);
-    const news = here.filter(first);
-    return [...news, ...here.filter(a => !first(a)).slice(0, Math.max(0, 4 - news.length))];
   }
 
   /** The change itself, as he'd want to read it: only the new part of a text. */
@@ -3170,12 +3237,14 @@
   let details = {};           // action id → the fields before and after
   let answering = new Set();  // rows whose answer is on its way, no double taps
 
+  const ACTION_COLUMNS = 'id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,good_at,action,audio_path,audio_seconds,thread,thread_from,needs,needs_met_at,tasks(title,due_date,priority,status)';
+
   /** The rows, or null when they didn't come. loadTasks puts them in place together with the tasks. */
   async function fetchInbox() {
     if (!SB_URL || !SB_KEY) return DEMO_ACTIONS;
     try {
       const res = await sbFetch(
-        `${SB_URL}/rest/v1/agent_actions?select=id,created_at,agent,kind,task_id,title,why,links,status,feedback,seen_at,card_seen_at,good_at,action,audio_path,audio_seconds,tasks(title,due_date,priority,status)&order=created_at.desc&limit=150`,
+        `${SB_URL}/rest/v1/agent_actions?select=${ACTION_COLUMNS}&order=created_at.desc&limit=150`,
         { headers: sbHeaders() }
       );
       if (!res.ok) throw new Error(`Inbox failed: ${res.status}`);
@@ -3219,20 +3288,23 @@
 
   const STATUS_WORDS = { undone: 'You undid this', rejected: 'You said no', accepted: 'You said yes', working: 'Working on it', ready: 'Ready' };
 
-  function actionHtml(a, isNew) {
-    const over = a.status === 'undone' || a.status === 'rejected';
-    const inSheet = !!a.task_id && a.task_id === editingId; // the card itself is right below
-    const onBoard = tasks.find(t => t.id === a.task_id);
-    const asked = (details[a.id] ?? a).changes;
-    const newTask = a.action === 'add' && asked ? { due_date: asked.due_date, priority: asked.priority } : undefined;
-    const { heading, doing, facts } = inSheet ? { heading: a.title } : rowHead(a, onBoard ?? a.tasks ?? newTask);
-    const toCard = onBoard && !inSheet ? ' data-open-card' : '';
+  /** His answer to a row: the buttons, the word on why, or what he said before. */
+  function answerHtml(a, more = '') {
     const busy = answering.has(a.id) ? ' disabled' : '';
-    const buttons = answersFor(a).map(([d, label, look]) => `<button class="header-btn${look}" data-decide="${d}"${busy}>${label}</button>`).join('')
-      + (toCard ? `<button class="header-btn"${toCard}>Open card</button>` : '');
+    const buttons = answersFor(a).map(([d, label, look]) => `<button class="header-btn${look}" data-decide="${d}"${busy}>${label}</button>`).join('') + more;
     const reason = askReasonFor === a.id
       ? `<form class="act-reason"><input type="text" maxlength="1000" placeholder="Why? Your agents learn from it" aria-label="Why" /><button class="header-btn">Save</button></form>`
       : a.feedback ? `<div class="act-why">You: ${escHtml(a.feedback)}</div>` : '';
+    return reason + (buttons ? `<div class="act-buttons">${buttons}</div>` : '');
+  }
+
+  function actionHtml(a, isNew) {
+    const over = a.status === 'undone' || a.status === 'rejected';
+    const onBoard = tasks.find(t => t.id === a.task_id);
+    const asked = (details[a.id] ?? a).changes;
+    const newTask = a.action === 'add' && asked ? { due_date: asked.due_date, priority: asked.priority } : undefined;
+    const { heading, doing, facts } = rowHead(a, onBoard ?? a.tasks ?? newTask);
+    const toCard = onBoard ? ' data-open-card' : '';
     return `
       <article class="act${isNew ? ' is-new' : ''}${over ? ' is-over' : ''}" data-id="${a.id}">
         <div class="act-head"${toCard}>
@@ -3245,8 +3317,7 @@
         ${linksHtml(webLinks(a.links))}
         ${listenHtml(a)}
         <div class="act-meta">${[checkedOff(a) ? 'You said good' : STATUS_WORDS[a.status], a.agent, timeAgo(a.created_at, new Date())].filter(Boolean).map(escHtml).join(' · ')}</div>
-        ${reason}
-        ${buttons ? `<div class="act-buttons">${buttons}</div>` : ''}
+        ${answerHtml(a, toCard && `<button class="header-btn"${toCard}>Open card</button>`)}
       </article>`;
   }
 
@@ -3313,6 +3384,27 @@
     }
   }
 
+  /** "I did it" on what an agent left for him. The strand is tied, and Undo loosens it. */
+  async function needMet(id, done = true) {
+    const row = actions.find(a => a.id === id);
+    const before = row.needs_met_at;
+    const put = at => { actions = actions.map(a => a.id === id ? { ...a, needs_met_at: at } : a); renderActions(); };
+    const at = done ? new Date().toISOString() : null;
+    put(at);
+    if (done) toast('<span class="toast-action">Done.</span>', () => needMet(id, false));
+    if (!SB_URL) return;
+    try {
+      const res = await sbFetch(`${SB_URL}/rest/v1/agent_actions?id=eq.${id}`, {
+        method: 'PATCH', headers: { ...sbHeaders(), Prefer: 'return=representation' }, body: JSON.stringify({ needs_met_at: at }),
+      });
+      if (!res.ok || (await res.json()).length === 0) throw new Error(`it didn't save (${res.status})`);
+    } catch (err) {
+      console.error(err);
+      put(before);
+      toast(escHtml(`That didn't work: ${err.message}`));
+    }
+  }
+
   function closeInbox() {
     document.getElementById('inbox').classList.remove('open');
     document.getElementById('bell-btn').focus();
@@ -3364,7 +3456,7 @@
     }
     answering.delete(id);
     renderActions();
-    document.querySelector('#inbox.open .act-reason input, #edit-modal.open .act-reason input')?.focus();
+    document.querySelector('#inbox.open .act-reason input, #thread-list .act-reason input')?.focus();
     if (!failed && decision !== 'reject') loadTasks().then(() => loadDetails(actions)).then(redrawInbox); // the card changed, a rejected one didn't
   }
 
@@ -3374,7 +3466,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.getElementById('inbox').classList.contains('open')) closeInbox();
   });
-  for (const list of ['inbox-list', 'edit-work'].map(id => document.getElementById(id))) {
+  for (const list of ['inbox-list', 'thread-list'].map(id => document.getElementById(id))) {
     list.addEventListener('click', e => {
       if (e.target.closest('[data-open-card]')) { openCard(e.target.closest('.act').dataset.id); return; }
       if (!e.target.closest('a')) e.target.closest('.act-text')?.classList.toggle('is-full'); // long texts are cut in the inbox
@@ -3416,8 +3508,9 @@
       const [access, loaded, rows, sent] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), fetchInbox(), fetchAsks(), loadAttachmentCounts()]);
       // What came back may be older than what he did while it was on its way.
       if (byItself && (isBusy() || saves !== savesBefore)) return;
-      if (rows) actions = rows; // or keep what we had
-      if (sent) asks = sent;
+      // Or keep what we had. The open card also keeps its rows from before these lists begin.
+      if (rows) actions = withOlder(rows, olderOnCard(actions, rows, editingId));
+      if (sent) asks = withOlder(sent, olderOnCard(asks, sent, editingId));
       sortOutCards();
       renderBell();
       const gate = gateFor(access, !!readSession());
@@ -3489,6 +3582,23 @@
     fresh();
   }
   Player.init({ sign: signedUrl, say: text => toast(escHtml(text)) });
+
+  // An agent wrote it, and it sits among real buttons: words and links only.
+  const AGENT_TEXT = {
+    ALLOW_DATA_ATTR: false, FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'], FORBID_ATTR: ['style', 'class', 'id', 'name'],
+  };
+  Yarn.init({
+    escHtml, webLinks, changesOn, listenHtml, answerHtml, timeAgo, askState, drawRows,
+    rows: id => ({ actions: actions.filter(a => a.task_id === id), asks: asks.filter(a => a.task_id === id) }),
+    card: readSheet, // with what he just typed
+    files: () => sheetFiles.map(f => f.filename),
+    markdown: text => typeof marked === 'undefined' || typeof DOMPurify === 'undefined' ? withLinks(text) : DOMPurify.sanitize(marked.parse(text), AGENT_TEXT),
+    draft: (id, thread, words) => words === undefined ? askDrafts[draftKey(id, thread)] ?? '' : (askDrafts[draftKey(id, thread)] = words),
+    ready: () => readyToSend(),
+    reuse: words => putInBox('thread-ask', words),
+    met: needMet,
+    say: text => toast(escHtml(text)),
+  });
 
   Day.start({
     fetch: (path, { prefer, ...options } = {}) => sbFetch(SB_URL + path, { ...options, headers: { ...sbHeaders(), ...(prefer && { Prefer: prefer }) } }),
