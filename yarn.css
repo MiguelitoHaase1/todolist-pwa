@@ -1,0 +1,92 @@
+/* The yarn on a card, and one thread opened (9ef54b09). */
+.yarn-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.yarn-sum { font-size: 17px; font-weight: 500; }
+.yarn-top button, .yt-bar button { min-height: 44px; padding: 6px 14px; flex: none; }
+.yarn-earlier { display: block; background: none; border: 0; min-height: 44px; color: var(--text-secondary); font: 400 13px var(--mono); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.yarn { position: relative; margin: 0 -8px; }
+.yarn-lines { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.yarn-row { display: block; width: 100%; min-height: 44px; padding: 8px 8px 8px var(--lanes); background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.yarn-row:hover { background: var(--hover); }
+.yarn-row:focus-visible, .yt-kin:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.yarn-text { display: block; }
+.yarn-name { display: block; font: 500 13px/22px var(--mono); overflow-wrap: anywhere; }
+.yarn-name i { font-style: normal; font-weight: 400; color: var(--text-secondary); }
+.yarn-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; line-height: 22px; overflow-wrap: anywhere; }
+q.yarn-title { font-style: italic; }
+.yarn-meta { display: block; font: 400 12px/18px var(--mono); color: var(--text-secondary); }
+.is-over .yarn-title { text-decoration: line-through; color: var(--text-secondary); }
+.yarn-end .yarn-title { -webkit-line-clamp: 4; }
+.yarn-end.is-you .yarn-text { background: var(--marker); padding: 0 10px 8px; }
+.yarn-end.is-you .yarn-name, .yarn-end.is-you .yarn-meta { color: var(--text) !important; }
+
+.yarn-rope { fill: none; stroke-width: 5; stroke-linecap: round; }
+.yarn-twist { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 5; stroke-dasharray: 1.4 4.6; }
+.yarn-rope.is-running { stroke-dasharray: 1 8; }
+.yarn-twist.is-running { display: none; }
+.yarn-knot { fill: var(--surface); stroke-width: 3; }
+.yarn-knot.is-mine { fill: var(--text); stroke: var(--text); }
+.yarn-knot.is-new { fill: var(--marker); }
+.yarn-fray, .yarn-bow, .yarn-ball path { fill: none; stroke-linecap: round; }
+.yarn-fray { stroke-width: 1.6; }
+.yarn-bow { stroke-width: 2.4; }
+.yarn-ball path { stroke: rgba(255, 255, 255, 0.7); stroke-width: 1.4; }
+@media (prefers-reduced-motion: no-preference) { .yarn-ball { animation: yarn-roll 6s linear infinite; } }
+@keyframes yarn-roll { to { transform: rotate(360deg); } }
+
+/* One thread: the whole screen on a phone, a sheet on a desk. Above the card (300), under the player (400). */
+#thread { position: fixed; inset: 0; z-index: 350; background: rgba(27, 40, 64, 0.45); display: flex; justify-content: center; }
+.yt-panel { width: 100%; max-width: 660px; background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+.yt-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: calc(8px + env(safe-area-inset-top)) 16px 8px 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
+#thread-back { background: none; border: 0; color: var(--text); font: 400 14px var(--mono); cursor: pointer; }
+#thread-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 24px 20px 32px; }
+.yt-title { margin-bottom: 28px; }
+.yt-title h2 { font: 500 32px/1.15 var(--serif); overflow-wrap: anywhere; margin-bottom: 10px; }
+.yt-meta { font: 400 13px/1.6 var(--mono); color: var(--text-secondary); overflow-wrap: anywhere; }
+.yt-meta a { color: inherit; text-underline-offset: 3px; display: inline-block; padding: 8px 0; }
+.yt-meta mark { background: var(--marker); color: var(--text); padding: 1px 5px; }
+.yt-state { color: var(--text); border: 1px solid var(--border-medium); padding: 2px 7px; margin-right: 6px; white-space: nowrap; }
+.yt-state.is-you { background: var(--marker); border-color: var(--marker); }
+.yt-kin { display: block; min-height: 44px; background: none; border: 0; font: 400 14px var(--mono); text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.yt-strand { position: relative; padding: 0 0 12px 34px; }
+.yt-strand::before { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 6px; background: repeating-linear-gradient(155deg, transparent 0 4px, rgba(255, 255, 255, 0.45) 4px 5.5px) var(--wool); }
+.yt-day { font: 500 13px/24px var(--mono); color: var(--text-secondary); margin-bottom: 14px; }
+.yt-entry, .act.yt-entry { position: relative; background: none; border: 0; padding: 0; margin: 0 0 32px; }
+.yt-entry::before { content: ""; position: absolute; left: -28px; top: 3px; width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--wool); background: var(--surface); }
+.yt-entry.is-new::before { background: var(--marker); }
+.yt-entry.is-mine::before { background: var(--text); border-color: var(--text); }
+.yt-entry h3 { font: 500 20px/1.3 var(--serif); margin-top: 4px; overflow-wrap: anywhere; }
+.yt-why { margin-top: 6px; font-size: 17px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.yt-words { background: var(--text); color: var(--surface); padding: 12px 16px; margin: 6px 0; font-size: 17px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.yt-changed { margin-top: 12px; }
+.yt-changed > b { font: 400 12px/1.6 var(--mono); color: var(--text-secondary); }
+.yt-md { font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; }
+.yt-md.is-cut { max-height: 230px; overflow: hidden; }
+.yt-md > * + * { margin-top: 10px; }
+.yt-md :is(h1, h2, h3, h4) { font: 500 18px/1.35 var(--serif); }
+.yt-md :is(ul, ol) { padding-left: 22px; }
+.yt-md a { color: inherit; text-underline-offset: 3px; }
+.yt-md :is(pre, table) { display: block; max-width: 100%; overflow-x: auto; font: 13px/1.5 var(--mono); }
+.yt-md :is(td, th) { padding: 4px 10px 4px 0; text-align: left; vertical-align: top; }
+.yt-md img { max-width: 100%; }
+.yt-more { background: none; border: 0; min-height: 44px; font: 400 13px var(--mono); color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.yt-tile { display: flex; flex-direction: column; justify-content: center; min-height: 56px; margin-top: 10px; padding: 9px 14px; background: var(--bg); border: 1px solid var(--border-medium); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.yt-tile:hover { background: var(--hover); }
+.yt-tile span { font-size: 17px; font-weight: 500; line-height: 1.3; }
+.yt-tile small { font: 400 12px/1.6 var(--mono); color: var(--text-secondary); }
+
+.yt-end { position: relative; display: flex; align-items: flex-start; gap: 6px; margin-top: -12px; }
+.yt-end p { font-size: 17px; overflow-wrap: anywhere; }
+.yt-end small { font: 400 12px var(--mono); color: var(--text-secondary); }
+.yt-mark { flex: none; overflow: visible; }
+.yt-need { flex: 1; min-width: 0; background: var(--marker); padding: 14px 16px 16px; }
+.yt-need b { font: 500 13px/1.6 var(--mono); }
+.yt-need p { font-size: 20px; line-height: 1.35; }
+.yt-need button { min-height: 44px; padding: 6px 18px; margin-top: 12px; }
+
+.yt-answer { border-top: 1px solid var(--border); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); }
+.yt-answer textarea { display: block; width: 100%; min-height: 48px; max-height: 32vh; resize: none; field-sizing: content; padding: 10px 12px; border: 1px solid var(--border-medium); background: var(--surface); color: var(--text); font: 400 17px/1.45 var(--serif); outline: none; }
+.yt-answer textarea:focus { border-color: var(--text); }
+.yt-answer .ask-send { font: 400 12px/1.4 var(--mono); color: var(--text-secondary); }
+body:has(#player:not([hidden])) #thread { bottom: calc(118px + var(--tabs) + var(--foot)); }
+@media (min-width: 700px) { #thread { padding: 24px; } .yt-panel { max-height: 100%; } #thread-list { padding: 32px 40px; } }

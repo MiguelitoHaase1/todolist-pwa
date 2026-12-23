@@ -14,7 +14,7 @@ const start = html.indexOf("// --- card mark helpers ---");
 const end = html.indexOf("// --- end card mark helpers ---");
 const h = () => {
   assert.ok(start > 0 && end > start, "card mark helpers not found");
-  return new Function("PRIORITY_LABELS", "friendlyDate", `${html.slice(start, end)}; return { isNewOnCard, cardActions, whatChanged };`)(
+  return new Function("PRIORITY_LABELS", "friendlyDate", `${html.slice(start, end)}; return { isNewOnCard, whatChanged };`)(
     ["P0", "P1", "P2", "P3", "P4"], (d) => `<${d}>`);
 };
 const act = (o) => ({ id: "1", task_id: "t", kind: "did", status: "applied", created_at: "2026-12-14T10:00:00Z", card_seen_at: null, ...o });
@@ -33,16 +33,11 @@ describe("the mark on a card", () => {
 });
 
 describe("what the card's sheet shows", () => {
-  it("only this card's, the new ones first, and not the whole history", () => {
-    const list = [
-      act({ id: "old", card_seen_at: "x", created_at: "2026-12-14T12:00:00Z" }),
-      act({ id: "new", created_at: "2026-12-13T10:00:00Z" }),
-      act({ id: "other", task_id: "u" }),
-      ...Array.from({ length: 6 }, (_, i) => act({ id: `h${i}`, card_seen_at: "x", created_at: `2026-12-0${i + 1}T10:00:00Z` })),
-    ];
-    const ids = h().cardActions(list, "t").map((a) => a.id);
-    assert.deepEqual(ids.slice(0, 2), ["new", "old"]);
-    assert.equal(ids.length, 4);
+  it("all of the card's threads, with the new things marked while it is open", () => {
+    const at = html.indexOf("async function showSheetActions(");
+    const f = html.slice(at, html.indexOf("\n  }\n", at));
+    assert.match(f, /isNewOnCard\(a\)\) sheetNews\.add/);
+    assert.match(f, /loadWholeCard\(taskId\)[\s\S]*Yarn\.draw\(taskId, sheetNews\)/);
   });
   it("shows the text that was added, not the text he wrote", () => {
     assert.deepEqual(h().whatChanged({ description: "Mine.\n\nNote: https://x.dev" }, { description: "Mine." }), [{ label: "Added", text: "Note: https://x.dev" }]);
