@@ -1,4 +1,4 @@
-/* The Day view (card 17d9b101). Solid = in his calendar. Dashed = only a suggestion. */
+/* The Day view (card 17d9b101). A dark block = in his calendar. A box to tick = a to-do. */
 #day { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
 .day-in { max-width: 560px; margin: 0 auto; padding: 0 20px calc(48px + env(safe-area-inset-bottom)); }
 .day-date { padding-top: 20px; margin-bottom: 14px; }
@@ -17,23 +17,31 @@
 .is-fixed a { color: var(--surface); display: inline-block; padding: 8px 0 2px; }
 .is-routine .day-box { border-left: 3px solid var(--border-medium); padding-block: 9px; }
 .is-routine .day-title { font-size: 16px; color: var(--text-secondary); }
-.is-suggested .day-box { border: 1.5px dashed var(--border-medium); }
-.is-yes .day-box { border: 1.5px solid var(--border-medium); background: var(--surface); }
 .is-done .day-title { text-decoration: line-through; color: var(--text-muted); }
 
 .day-top { font: 500 32px/1.1 var(--serif); letter-spacing: -0.015em; margin: 4px 0 0; overflow-wrap: anywhere; }
 .day-top.is-done { text-decoration: line-through; color: var(--text-muted); }
-.is-main .day-box { border-width: 2.5px; border-color: var(--text); }
-.is-main .day-title { font-size: 21px; font-weight: 500; }
+.day-about { font-size: 18px; line-height: 1.45; margin-top: 12px; }
+.day-about.is-first { margin: 0 0 8px; font-size: 16px; color: var(--text-secondary); }
 
-.day-main { padding: 16px 18px 18px; margin-bottom: 8px; }
-.day-main .day-title { font-size: 28px; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; margin: 6px 0 8px; }
-.day-then { margin: 14px 0 20px; }
+/* The to-do list. The tick is small, the place to tap is 44px. */
+.is-todo.day-box, .is-todo .day-box { padding: 0; }
+.day-row.is-todo { margin-bottom: 4px; }
+.day-todo { display: grid; grid-template-columns: 44px 1fr; }
+.day-tick { width: 44px; height: 44px; margin-left: -11px; padding: 0; background: none; border: 0; cursor: pointer; display: grid; place-items: center; }
+.day-tick::before { content: ''; box-sizing: border-box; width: 22px; height: 22px; border: 1.5px solid var(--text); background: var(--surface); }
+.is-done .day-tick::before { content: '\2713'; font: 15px/19px var(--mono); text-align: center; background: var(--text); color: var(--surface); }
+.day-text { padding: 10px 0 8px; min-width: 0; overflow-wrap: anywhere; }
+.is-main .day-title { font-weight: 500; }
+.day-rest .day-title { font-size: 17px; color: var(--text-secondary); }
+
 .day-why { color: var(--text-secondary); font-size: 16px; line-height: 1.4; margin-top: 2px; }
 .day-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .day-acts button, .day-in .day-btn { min-height: 44px; padding: 8px 16px; font: 16px var(--serif); background: var(--surface); color: var(--text); border: 1px solid var(--border-medium); cursor: pointer; }
 .day-acts button.is-first { background: var(--text); color: var(--surface); border-color: var(--text); }
 .day-acts button:disabled { opacity: 0.5; }
+.day-acts.is-quiet { margin-top: 0; }
+.day-acts.is-quiet button { padding: 0; background: none; border: 0; font-size: 15px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 3px; }
 .day-asked { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 15px; color: var(--text-secondary); }
 .day-asked .day-acts { margin-top: 8px; gap: 6px; }
 .day-asked .day-acts button { font-size: 15px; padding: 6px 12px; }
