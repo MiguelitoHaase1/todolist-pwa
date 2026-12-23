@@ -1489,6 +1489,7 @@
   const DEMO_ACTIONS = [
     { id: 'a0', kind: 'did', action: 'edit', status: 'applied', agent: 'Claude', title: 'Added to the description', why: null, changes: { description: 'Use the new template.\n\nNote: last year\'s numbers are here: https://example.com/numbers' }, previous: { description: 'Use the new template.' }, links: [], created_at: minutesAgo(8), seen_at: null, task_id: 'demo-5', tasks: { title: 'Call with advisor' } },
     { id: 'a1', kind: 'suggest', action: 'add', status: 'pending', agent: 'Claude', title: 'New task: send the deck to Anna', changes: { title: 'Send the deck to Anna', due_date: localDateStr(3), priority: 1, description: 'She asked for the short version.' }, previous: {}, why: 'You told her you would, in the call this morning.', links: [], created_at: minutesAgo(12), seen_at: null, task_id: null },
+    { id: 'a6', kind: 'suggest', action: 'offer', status: 'pending', agent: '#research', title: 'Compare three advisors on price and experience', why: 'You meet on Thursday and have no numbers yet.', changes: {}, previous: {}, links: [], created_at: minutesAgo(20), seen_at: null, task_id: 'demo-5', tasks: { title: 'Call with advisor' } },
     { id: 'a2', kind: 'work', action: 'work', status: 'ready', agent: 'Claude', title: 'Draft of the investor update', why: null, links: [{ label: 'Open the draft', url: 'https://example.com/draft' }], created_at: minutesAgo(50), seen_at: null, task_id: 'demo-6', card_seen_at: null, tasks: { title: 'Draft investor update' } },
     { id: 'a3', kind: 'work', action: 'work', status: 'working', agent: 'Claude', title: 'Comparing three options', why: null, links: [], created_at: minutesAgo(3), seen_at: null, task_id: 'demo-1', tasks: { title: 'Review Q2 roadmap' } },
     { id: 'a4', kind: 'did', action: 'move', status: 'applied', agent: 'Claude', title: 'Moved "Call with advisor" to tomorrow', changes: { due_date: localDateStr(1) }, previous: { due_date: localDateStr(0) }, why: 'Today is full and the advisor is travelling.', links: [], created_at: minutesAgo(200), seen_at: null, task_id: 'demo-5' },
@@ -3123,11 +3124,12 @@
   const stands = a => ['applied', 'accepted', 'ready'].includes(a.status);
   /** He said what he thinks of it, so it's off the list. An undo after that is news again. */
   function checkedOff(a) {
-    return !!(a.good_at || a.not_quite_at) && stands(a);
+    return (!!(a.good_at || a.not_quite_at) && stands(a)) || (a.action === 'offer' && a.status === 'accepted');
   }
   /** What he said about something that still stands, in words. */
   function verdict(a) {
     if (!checkedOff(a)) return '';
+    if (a.action === 'offer') return 'You said go ahead';
     if (a.not_quite_at) return `Not quite${a.not_quite ? `: ${a.not_quite}` : ''}`;
     return a.kind === 'work' ? 'You used it' : 'You said good';
   }
@@ -3151,6 +3153,7 @@
 
   /** The buttons on a row: what he can answer, the word on it, and which one stands out. */
   function answersFor(a) {
+    if (a.action === 'offer') return a.status === 'pending' ? [['accept', 'Go ahead', ' primary'], ['reject', 'No thanks', '']] : [];
     if (a.status === 'pending') return [['accept', 'Accept', ' primary'], ['reject', 'Reject', '']];
     if (!stands(a)) return [];
     const work = a.kind === 'work';
@@ -3491,6 +3494,8 @@
   }
 
   function decide(id, decision, feedback = null) {
+    const isOffer = actions.find(a => a.id === id)?.action === 'offer';
+    if (isOffer && decision !== 'feedback') return sbRpc('agent_answer_offer', { p_id: id, p_yes: decision === 'accept' });
     return sbRpc('agent_decide', { p_id: id, p_decision: decision, p_feedback: feedback });
   }
 
@@ -3524,7 +3529,7 @@
       renderBell();
       const typing = decision !== 'reject' && editingId && row.task_id === editingId
         ? answerInSheet(row, decision === 'undo' ? row.previous : row.changes, kept) : '';
-      const said = { accept: 'Done', reject: 'Rejected', undo: 'Undone' }[decision];
+      const said = { accept: row.action === 'offer' ? 'On its way' : 'Done', reject: 'Rejected', undo: 'Undone' }[decision];
       // He had changed the same thing himself since, and that stays.
       const note = kept.length ? ` You changed the ${kept.map(k => FIELD_WORDS[k] ?? k).join(' and ')} yourself, so that stays.` : '';
       toast(`<span class="toast-action">${said}.</span>${note} ${typing}<br><span class="toast-task">${truncate(row.title, 60)}</span>`);
