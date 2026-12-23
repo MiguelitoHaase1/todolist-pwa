@@ -15,11 +15,12 @@ const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf-8");
 const js = read("yarn.js"), html = read("index.html");
 const start = js.indexOf("// --- yarn rules ---"), end = js.indexOf("// --- end yarn rules ---");
 assert.ok(start > 0 && end > start);
-const { spin, lanes, contextText, knotTime } = new Function(`${js.slice(start, end)}; return { spin, lanes, contextText, knotTime };`)();
+const { spin, lanes, contextText, knotTime, renamed } = new Function(`${js.slice(start, end)}; return { spin, lanes, contextText, knotTime, renamed };`)();
 
 const T0 = Date.UTC(2026, 11, 21, 8, 0);
 const at = (min) => new Date(T0 + min * 60000).toISOString();
 const NOW = new Date(T0 + 600 * 60000);
+const fn = (head) => { const i = html.indexOf(head); assert.ok(i > 0, head); return html.slice(i, html.indexOf("\n  }\n", i)); };
 let n = 0;
 const act = (thread, min, o = {}) => ({ id: `a${++n}`, agent: "#todo", kind: "did", status: "applied", title: `${thread} ${min}`, thread, thread_from: null, needs: null, needs_met_at: null, links: [], created_at: at(min), ...o });
 const ask = (thread, min, o = {}) => ({ id: `q${++n}`, words: "Please look", channel: "todo", thread, posted_at: at(min), error: null, created_at: at(min), ...o });
@@ -122,7 +123,6 @@ describe("the time on a knot", () => {
 });
 
 describe("on the board", () => {
-  const fn = (head) => { const i = html.indexOf(head); assert.ok(i > 0, head); return html.slice(i, html.indexOf("\n  }\n", i)); };
   it("an answer in a thread goes to that thread, and the card stays open", () => {
     assert.match(fn("async function sendAsk("), /p_thread/);
   });
@@ -131,5 +131,35 @@ describe("on the board", () => {
   });
   it("the build ships the new files", () => {
     assert.match(read("build.mjs"), /"yarn\.js", "yarn\.css"/);
+  });
+});
+
+describe("what the review found", () => {
+  const block = (name, pick) => { const a = html.indexOf(`// --- ${name} ---`), b = html.indexOf(`// --- end ${name} ---`); assert.ok(a > 0 && b > a, name); return new Function(`${html.slice(a, b)}; return { ${pick} };`)(); };
+  it("a thread that got its real name takes his unsent words along", () => {
+    const q = ask("Compare the", 0), old = spin([act("Plan", 1)], [q], askState, NOW);
+    const now = spin([act("Plan", 1), act("Prices", 5)], [{ ...q, thread: "Prices" }], askState, NOW);
+    assert.deepEqual(renamed(old, now), [["Compare the", "Prices"]]);
+    assert.deepEqual(renamed(old, old), []);
+  });
+  it("a working row that the agent finished doesn't come back on the open card", () => {
+    const { olderOnCard } = block("thread helpers", "olderOnCard");
+    const fresh = [{ id: "3", created_at: "3" }, { id: "2", created_at: "2" }];
+    const ours = [{ id: "gone", task_id: "t", created_at: "2.5" }, { id: "1", task_id: "t", created_at: "1" }, { id: "0", task_id: "u", created_at: "0" }];
+    assert.deepEqual(olderOnCard(ours, fresh, "t").map((x) => x.id), ["1"]);
+    assert.deepEqual(olderOnCard(ours, [], "t"), []);
+  });
+  it("words in a thread keep the card open when the task leaves the board", () => {
+    const { hasDraft } = block("thread helpers", "hasDraft");
+    assert.equal(hasDraft({ "t1 Prices": "wait" }, "t1"), true);
+    assert.equal(hasDraft({ "t1 Prices": " ", t2: "x" }, "t1"), false);
+    assert.match(fn("function refreshSheet("), /hasDraft\(/);
+  });
+  it("an agent's text can't bring its own buttons", () => {
+    assert.match(html, /ALLOW_DATA_ATTR: false[\s\S]{0,200}FORBID_ATTR: \['style', 'class', 'id'/);
+  });
+  it("a broken link is left out", () => {
+    const { webLinks } = block("inbox helpers", "webLinks");
+    assert.deepEqual(webLinks([{ label: "x", url: "https://" }, { label: "y", url: "https://exa mple.com/x" }, { label: "z", url: "https://z.dev" }]).map((l) => l.label), ["z"]);
   });
 });

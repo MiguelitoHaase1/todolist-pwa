@@ -2382,7 +2382,7 @@
     if (!editingId) return '';
     const task = tasks.find(t => t.id === editingId);
     if (!task) { // done, dropped or taken off the board
-      if (askDrafts[editingId]?.trim()) return 'This task just left the board. Send what you wrote now, Save doesn\'t keep that.';
+      if (hasDraft(askDrafts, editingId)) return 'This task just left the board. Send what you wrote now, Save doesn\'t keep that.';
       if (Object.keys(sheetEdits(sheetOpened, readSheet())).length) return 'This task just left the board. Save still keeps what you wrote.';
       closeSheet();
       return 'This task just left the board.';
@@ -2485,11 +2485,22 @@
     } catch (err) { console.error(err); toast('Could not load all of this card\'s threads. The newest are here.'); }
   }
 
+  // --- thread helpers ---
   /** The list, plus the rows it didn't have. */
   function withOlder(list, more) {
     const have = new Set(list.map(x => x.id));
     return [...list, ...more.filter(x => !have.has(x.id))];
   }
+
+  /** The open card's rows from before the fresh list begins. A newer one that isn't in it was taken away. */
+  function olderOnCard(ours, fresh, taskId) {
+    return ours.filter(x => taskId && x.task_id === taskId && x.created_at < fresh.at(-1)?.created_at);
+  }
+
+  /** What he wrote and hasn't sent is kept by card, or by card and thread. */
+  const draftKey = (taskId, thread) => thread ? `${taskId} ${thread}` : taskId;
+  const hasDraft = (drafts, taskId) => Object.entries(drafts).some(([key, words]) => (key === taskId || key.startsWith(`${taskId} `)) && words.trim());
+  // --- end thread helpers ---
 
   function dropMark(taskId) {
     if (!cardMarks.has(taskId)) document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
@@ -2870,7 +2881,7 @@
     const task = tasks.find(t => t.id === editingId) ?? sheetTask;
     const updates = sheetEdits(sheetOpened, readSheet());
 
-    const unsent = Object.entries(askDrafts).some(([key, words]) => key.startsWith(task.id) && words.trim()) ? ' What you wrote for Discord isn\'t sent yet.' : '';
+    const unsent = hasDraft(askDrafts, task.id) ? ' What you wrote for Discord isn\'t sent yet.' : '';
 
     closeSheet();
     const saved = saveEdits(task, updates);
@@ -2995,8 +3006,6 @@
     for (const b of document.querySelectorAll('#edit-continue button')) b.disabled = busy; // no double taps
   }
 
-  const draftKey = (taskId, thread) => thread ? `${taskId} ${thread}` : taskId;
-
   /**
    * channel: Continue names it, so the router is skipped. Without words of his, Continue says CONTINUE_WORDS.
    * thread: he answered inside that thread, so it goes on there and the card stays open.
@@ -3027,7 +3036,7 @@
     } catch (err) {
       console.error(err);
       sending.delete(id);
-      if (editingId === id) readyToSend(problem ?? `Not sent: ${err.message}`);
+      if (editingId === id && Yarn.name() === thread) readyToSend(problem ?? `Not sent: ${err.message}`);
       else toast(escHtml(`Discord didn't get it: ${err.message}`));
       return;
     }
@@ -3037,7 +3046,7 @@
     const more = askDrafts[key]?.trim() !== words;
     if (!more) delete askDrafts[key];
     if (editingId === id && thread) {
-      if (!more && Yarn.name() === thread) box.value = '';
+      if (!more && Yarn.name() === thread) { box.value = ''; Yarn.grow(); }
       showSheetActions(id);
       readyToSend();
     } else if (editingId === id) {
@@ -3135,9 +3144,13 @@
     return [...(a.good_at ? [] : [['good', 'Good', '']]), ...(a.kind === 'work' ? [] : [['undo', 'Undo', '']])];
   }
 
+  function isUrl(url) {
+    try { return !!new URL(url); } catch { return false; }
+  }
+
   function webLinks(links) {
     return (Array.isArray(links) ? links : [])
-      .filter(l => l && /^https?:\/\//i.test(l.url))
+      .filter(l => l && /^https?:\/\//i.test(l.url) && isUrl(l.url))
       .map(l => ({ label: l.label || new URL(l.url).hostname, url: l.url }));
   }
 
@@ -3496,9 +3509,8 @@
       // What came back may be older than what he did while it was on its way.
       if (byItself && (isBusy() || saves !== savesBefore)) return;
       // Or keep what we had. The open card also keeps its rows from before these lists begin.
-      const onCard = list => list.filter(x => editingId && x.task_id === editingId);
-      if (rows) actions = withOlder(rows, onCard(actions));
-      if (sent) asks = withOlder(sent, onCard(asks));
+      if (rows) actions = withOlder(rows, olderOnCard(actions, rows, editingId));
+      if (sent) asks = withOlder(sent, olderOnCard(asks, sent, editingId));
       sortOutCards();
       renderBell();
       const gate = gateFor(access, !!readSession());
@@ -3571,12 +3583,16 @@
   }
   Player.init({ sign: signedUrl, say: text => toast(escHtml(text)) });
 
+  // An agent wrote it, and it sits among real buttons: words and links only.
+  const AGENT_TEXT = {
+    ALLOW_DATA_ATTR: false, FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'], FORBID_ATTR: ['style', 'class', 'id', 'name'],
+  };
   Yarn.init({
     escHtml, webLinks, changesOn, listenHtml, answerHtml, timeAgo, askState, drawRows,
     rows: id => ({ actions: actions.filter(a => a.task_id === id), asks: asks.filter(a => a.task_id === id) }),
     card: readSheet, // with what he just typed
     files: () => sheetFiles.map(f => f.filename),
-    markdown: text => typeof marked === 'undefined' || typeof DOMPurify === 'undefined' ? withLinks(text) : DOMPurify.sanitize(marked.parse(text)),
+    markdown: text => typeof marked === 'undefined' || typeof DOMPurify === 'undefined' ? withLinks(text) : DOMPurify.sanitize(marked.parse(text), AGENT_TEXT),
     draft: (id, thread, words) => words === undefined ? askDrafts[draftKey(id, thread)] ?? '' : (askDrafts[draftKey(id, thread)] = words),
     ready: () => readyToSend(),
     reuse: words => putInBox('thread-ask', words),

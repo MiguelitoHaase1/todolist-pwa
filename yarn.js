@@ -143,6 +143,13 @@ const Yarn = (() => {
       files.length > 0 && `FILES ON THE CARD (you can't open them)\n${files.map(f => `- ${f}`).join('\n')}`,
     ].filter(Boolean).join('\n\n') + '\n';
   }
+
+  /** [old name, new name] for the threads an agent renamed: the same knots, under another name. */
+  function renamed(old, fresh) {
+    const nameOf = id => fresh.threads.find(t => t.knots.some(k => k.id === id))?.name;
+    return old.threads.filter(t => !fresh.threads.some(f => sameName(f.name, t.name)))
+      .map(t => [t.name, t.knots.map(k => nameOf(k.id)).find(Boolean)]).filter(([, now]) => now);
+  }
   // --- end yarn rules ---
 
   const WOOL = ['#3F7A56', '#35618C', '#96590F', '#74568F', '#8A5A44', '#2F7379']; // no red: that's P0
@@ -167,14 +174,26 @@ const Yarn = (() => {
 
   /** taskId null: a new card, with no yarn yet. */
   function draw(taskId, isNew = new Set()) {
-    if (taskId !== cardId) { showAll = false; readAll.clear(); close(); }
+    if (taskId !== cardId) { showAll = false; readAll.clear(); close(); spun = null; }
     cardId = taskId;
     news = isNew;
     if (!taskId) return;
     const { actions, asks } = board.rows(taskId);
+    const before = spun;
     spun = spin(actions, asks, board.askState, new Date());
+    for (const [was, name] of before ? renamed(before, spun) : []) follow(was, name);
     drawYarn();
     if (open) drawThread();
+  }
+
+  /** An agent gave the thread its real name. What he wrote in it goes along, and so does the open view. */
+  function follow(was, name) {
+    const words = [board.draft(cardId, name), board.draft(cardId, was)].filter(x => x.trim()).join('\n\n');
+    board.draft(cardId, was, '');
+    board.draft(cardId, name, words);
+    if (!sameName(open?.name, was)) return;
+    open.name = name;
+    if ($('thread-ask').value !== words) $('thread-ask').value = words;
   }
 
   function summary() {
@@ -273,15 +292,23 @@ const Yarn = (() => {
     const byId = spun?.threads.find(t => [...t.working, ...t.knots.flatMap(k => k.acts)].some(a => a.id === what));
     const t = byId ?? spun?.threads.find(t => sameName(t.name, what));
     if (!t) return;
-    open = { name: t.name, ids: new Set(), all: false, target: byId ? what : null };
+    open = { name: t.name, all: false, target: byId ? what : null };
     $('thread').hidden = false;
     $('thread-ask').value = board.draft(cardId, t.name);
     $('thread-list').lastHtml = null;
     drawThread();
+    grow();
     const list = $('thread-list');
     const first = (open.target && list.querySelector(`[data-id="${open.target}"]`)) || list.querySelector('.is-new');
     list.scrollTop = first ? Math.max(0, first.offsetTop - 60) : list.scrollHeight;
     $('thread-back').focus({ preventScroll: true });
+  }
+
+  /** The box is as tall as his words, up to a third of the screen. */
+  function grow() {
+    const box = $('thread-ask');
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + 2}px`; // the border
   }
 
   function close() {
@@ -326,12 +353,8 @@ const Yarn = (() => {
   }
 
   function drawThread() {
-    const known = open.ids;
-    // An agent can give an unnamed thread its real name while he reads it.
-    const t = spun.threads.find(t => t.knots.some(k => known.has(k.id))) ?? threadNow();
+    const t = threadNow();
     if (!t) { close(); return; }
-    if (t.name !== open.name) { board.draft(cardId, t.name, board.draft(cardId, open.name)); board.draft(cardId, open.name, ''); open.name = t.name; }
-    open.ids = new Set(t.knots.map(k => k.id));
 
     const now = new Date(), c = wool(spun.threads.indexOf(t));
     const isShown = k => k.acts.some(a => news.has(a.id) || a.id === open.target);
@@ -393,6 +416,7 @@ const Yarn = (() => {
       else { const row = e.target.closest('[data-thread]'); if (row) openThread(row.dataset.thread); }
     });
     $('thread-back').addEventListener('click', close);
+    $('thread-ask').addEventListener('input', grow);
     $('thread').addEventListener('click', e => { if (e.target === e.currentTarget) close(); });
     $('thread-copy').addEventListener('click', () => copy(open.name));
     document.addEventListener('keydown', e => {
@@ -418,5 +442,5 @@ const Yarn = (() => {
     return null;
   }
 
-  return { init, draw, open: openThread, close, channel, name: () => open?.name ?? null };
+  return { init, draw, open: openThread, close, grow, channel, name: () => open?.name ?? null };
 })();
