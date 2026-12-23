@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf-8");
 const js = read("day.js"), html = read("index.html"), css = read("day.css");
 const block = js.slice(js.indexOf("// --- day rules ---"), js.indexOf("// --- end day rules ---"));
-const { dayFromTasks, current, unexplained, timeline, esc, planDay, skipped, sayState, rolling } = new Function(`${block}; return { dayFromTasks, current, unexplained, timeline, esc, planDay, skipped, sayState, rolling };`)();
+const { dayFromTasks, current, unexplained, timeline, esc, planDay, skipped, sayState, leftOut } = new Function(`${block}; return { dayFromTasks, current, unexplained, timeline, esc, planDay, skipped, sayState, leftOut };`)();
 
 const task = (id, over = {}) => ({ id, title: id, status: "open", due_date: "2026-12-23", priority: 2, ...over });
 const slot = { start: "10:00", end: "11:00", options: ["a", "b"].map((task_id) => ({ task_id, title: task_id, due: "2026-12-23" })) };
@@ -58,50 +58,27 @@ it("puts calendar and suggestions in one line of time", () => {
 
 it("titles can't put code on the page", () => assert.doesNotMatch(esc('<img onerror="x">'), /[<>"]/));
 
-describe("just roll: one thing at a time, nothing to choose (22 Dec)", () => {
-  const one = (id, start, end, over = {}) => ({ start, end, options: [{ task_id: id, title: id, due: "2026-12-23" }, { task_id: `${id}2`, title: `${id}2`, due: "2026-12-23" }], ...over });
-  const day = {
-    events: [{ start: "09:00", end: "09:20", kind: "routine", title: "Meditate" }, { start: "11:00", end: "11:45", kind: "fixed", title: "Call" }],
-    slots: [one("a", "09:30", "10:00"), one("big", "10:00", "11:00", { main: true }), one("c", "13:00", "14:00")],
-  };
-  const all = ["a", "a2", "big", "big2", "c", "c2"];
-  const tasks = (...done) => all.map((id) => task(id, done.includes(id) ? { status: "done" } : {}));
-  const at = (clock, ...done) => rolling(day, {}, tasks(...done), clock);
-  it("what the calendar says is on now comes first", () => {
-    assert.equal(at("09:10").now.title, "Meditate");
-    assert.equal(at("11:10").now.title, "Call");
+describe("the top and the list (23 Dec)", () => {
+  it("opens with the goal and what kind of day it is, before the list", () => {
+    const plan = js.slice(js.indexOf("function planHtml"), js.indexOf("function recapHtml"));
+    assert.ok(plan.indexOf("esc(goal)") < plan.indexOf("esc(about)") && plan.indexOf("esc(about)") < plan.indexOf("To do ${day}"));
+    assert.match(plan, /esc\(left_out\)/);
   });
-  it("a meeting that starts during lunch is the one on now", () => {
-    const events = [{ start: "10:30", end: "11:30", kind: "routine", title: "Lunch" }, day.events[1]];
-    assert.equal(rolling({ ...day, events }, {}, tasks(), "11:05").now.title, "Call");
+  it("shows what is due but not in the day, most important first", () => {
+    const tasks = [task("a"), task("b"), task("low", { priority: 4 }), task("high", { priority: 1 }), task("later", { due_date: "2026-12-24" }), task("ticked", { status: "done" })];
+    const ids = (answers) => leftOut({ slots: [slot] }, answers, tasks, "2026-12-23").map((t) => t.id);
+    assert.deepEqual(ids({}), ["high", "b", "low"]);
+    assert.deepEqual(ids({ a: no("a", "1") }), ["high", "low"]); // b is in the day now, a is skipped there
   });
-  it("without a plan, three skips don't end the day", () => {
-    const skips = Object.fromEntries(["a", "b", "c"].map((id) => [id, { answer: "no" }]));
-    assert.equal(dayFromTasks([task("a"), task("b"), task("c"), task("d")], "2026-12-23", skips)[0].options[0].task_id, "d");
-  });
-  it("then the first thing still open, and Done brings the next slot, not the other option", () => {
-    assert.equal(at("09:35").now.task.id, "a");
-    assert.equal(at("09:45", "a").now.task.id, "big");
-    assert.equal(at("10:30", "a", "big").now.task.id, "c");
-  });
-  it("the most important one leads once its time has come", () => assert.equal(at("10:05").now.task.id, "big"));
-  it("names the next meeting, never the one that is on", () => {
-    assert.equal(at("10:05").meeting.title, "Call");
-    assert.equal(at("11:10").meeting, null);
-  });
-  it("stops when all is done", () => assert.equal(at("15:00", "a", "big", "c").now, null));
-  it("keeps going on a skip he made before", () => assert.equal(rolling(day, { a: { answer: "no" } }, tasks(), "09:35").now.task.id, "a2"));
-  it("the card has Done and no other choice", () => {
-    const roll = js.slice(js.indexOf("function rollHtml"), js.indexOf("function planHtml"));
-    assert.match(roll, /data-done=/);
-    assert.doesNotMatch(roll, /data-no|data-why|slotHtml|sayHtml/);
-  });
+  it("Just roll is gone", () => assert.doesNotMatch(js, /roll\(|Just roll|day-roll|rolling/));
+  it("never shows which P a task has", () => assert.doesNotMatch(js, /P\$\{/));
 });
 
 describe("in the board", () => {
   it("never asks him to say yes: Done or Something else (22 Dec)", () => {
     assert.doesNotMatch(js, /data-yes|>Yes</);
-    assert.match(js, /data-done="\$\{task\.id\}">Done<\/button><button data-no=/);
+    assert.match(js, /class="day-tick" data-done="\$\{task\.id\}"/);
+    assert.match(js, /data-no="\$\{i\}">Something else/);
     assert.equal(current(slot, {}, [task("a"), task("b")]).state, "open");
   });
   it("the most important one sits in the day at its own time, not only on top", () => {
@@ -141,9 +118,9 @@ describe("in the board", () => {
     assert.ok(sources.includes("/day") && sources.includes("/recap"));
   });
   it("fresh data leaves the box alone while he dictates", () => assert.match(js, /byItself && FIELDS\.includes\(document\.activeElement\?\.id\)/));
-  it("a meeting is solid, a suggestion is dashed", () => {
+  it("a meeting is a dark block, a to-do has a box to tick", () => {
     assert.match(css, /\.is-fixed \.day-box \{ background: var\(--text\)/);
-    assert.match(css, /\.is-suggested \.day-box \{ border: 1\.5px dashed/);
+    assert.match(css, /\.day-tick::before/);
   });
   it("stays shut while the board is locked, and has its own address", () => {
     assert.match(html, /if \(shut\) Day\.show\(null\)/);
