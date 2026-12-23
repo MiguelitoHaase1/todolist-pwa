@@ -30,7 +30,7 @@
 .day-todo { display: grid; grid-template-columns: 44px 1fr; }
 .day-tick { width: 44px; height: 44px; margin-left: -11px; padding: 0; background: none; border: 0; cursor: pointer; display: grid; place-items: center; }
 .day-tick::before { content: ''; box-sizing: border-box; width: 22px; height: 22px; border: 1.5px solid var(--text); background: var(--surface); }
-.is-done .day-tick::before { content: '✓'; font: 15px/19px var(--mono); text-align: center; background: var(--text); color: var(--surface); }
+.is-done .day-tick::before { content: '\2713'; font: 15px/19px var(--mono); text-align: center; background: var(--text); color: var(--surface); }
 .day-text { padding: 10px 0 8px; min-width: 0; overflow-wrap: anywhere; }
 .is-main .day-title { font-weight: 500; }
 .day-rest .day-title { font-size: 17px; color: var(--text-secondary); }
