@@ -121,6 +121,7 @@ const Yarn = (() => {
     const line = k => k.mine ? [`- ${dayOf(new Date(k.at))} ${clock(new Date(k.at))} Me: ${k.ask.words}`]
       : k.acts.map(a => `- ${dayOf(new Date(a.created_at))} ${clock(new Date(a.created_at))} Agent (${a.agent}): ${a.title}${a.why ? ` Why: ${a.why}` : ''}`
         + ({ undone: ' (I undid this.)', rejected: ' (I said no to this.)', pending: ' (Waits for my yes or no.)' }[a.status] ?? '')
+        + (a.not_quite_at && !isOver(a) ? ` (I said: not quite${a.not_quite ? `, ${a.not_quite}` : ''}.)` : '')
         + (a.feedback ? ` My answer: ${a.feedback}` : '')
         + (a.links ?? []).filter(l => l?.url).map(l => `\n  ${link(l)}`).join(''));
     const where = { you: t => `Waits for me: ${t.next}`, agent: t => `An agent has it. ${t.next}`, done: () => 'Nothing open.' };
@@ -328,7 +329,7 @@ const Yarn = (() => {
   };
 
   function actEntry(a) {
-    const said = a.good_at && !isOver(a) ? 'You said good' : { undone: 'You undid this', rejected: 'You said no', accepted: 'You said yes', pending: 'A suggestion' }[a.status];
+    const said = board.verdict(a) || { undone: 'You undid this', rejected: 'You said no', accepted: 'You said yes', pending: 'A suggestion' }[a.status];
     const texts = board.changesOn(a).map(c => {
       const long = !/→/.test(c.text) && c.text.length > 60;
       const key = `${a.id}:${c.label}`;
