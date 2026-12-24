@@ -57,5 +57,11 @@ describe("the page", () => {
     assert.match(html, /<div class="header-actions">\s*<button class="header-btn" id="map-btn"/);
     for (const f of ["map.js", "map.css"]) { assert.ok(html.includes(`/${f}`)); assert.ok(read("build.mjs").includes(`"${f}"`)); }
   });
+  it("the news square goes when he opens the card, a move is named, and a half-typed task blocks the switch", () => {
+    const fn = (head) => { const i = html.indexOf(head); assert.ok(i > 0, head); return html.slice(i, html.indexOf("\n  }", i)); };
+    assert.match(fn("function dropMark("), /map-news/);
+    assert.match(html, /'topic' in updates\) changes\.push/);
+    assert.match(fn("getElementById('map-btn').addEventListener"), /add-title.*return/);
+  });
   it("shows a title as text, never as markup", () => { assert.match(js, /esc\(c\.title\)/); });
 });

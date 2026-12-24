@@ -2549,7 +2549,7 @@
   // --- end thread helpers ---
 
   function dropMark(taskId) {
-    if (!cardMarks.has(taskId)) document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark`)?.remove();
+    if (!cardMarks.has(taskId)) document.querySelector(`.task-card[data-id="${taskId}"] .agent-mark, .map-card[data-id="${taskId}"] .map-news`)?.remove();
   }
 
   /** He opened the card and saw it all, or only tapped the link to one piece of work. */
@@ -2939,6 +2939,7 @@
       if ('description' in updates) changes.push('description');
       if ('priority' in updates) changes.push(`priority → P${updates.priority}`);
       if (updates.due_date) changes.push(`date → ${friendlyDate(updates.due_date)}`);
+      if ('topic' in updates) changes.push(updates.topic ? `place → ${escHtml(updates.topic)}` : 'place on the map');
       toast(`<span class="toast-action">Saved</span> ${changes.join(', ')}.${unsent}<br><span class="toast-task">${truncate(task.title)}</span>`);
       try { await saved; } catch { toast('Save failed'); }
     } else if (unsent) toast(unsent);
@@ -3699,6 +3700,7 @@
       : 'M3 9.5h5v5H3zM8 12h9M8 12c5 0 4-7 9-7M8 12c5 0 4 7 9 7M17 3.5h4v3h-4zM17 10.5h4v3h-4zM17 17.5h4v3h-4z'}"/></svg>`;
   }
   document.getElementById('map-btn').addEventListener('click', () => {
+    if ([...document.querySelectorAll('.add-task-form.open .add-title')].some(i => i.value.trim())) { toast('Add or cancel your new task first'); return; }
     asMap = !asMap;
     localStorage.setItem('board-view', asMap ? 'map' : 'days');
     markView();
