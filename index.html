@@ -846,6 +846,7 @@
   <link rel="stylesheet" href="/day.css" />
   <link rel="stylesheet" href="/player.css" />
   <link rel="stylesheet" href="/yarn.css" />
+  <link rel="stylesheet" href="/map.css" />
   <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" integrity="sha384-zbcZAIxlvJtNE3Dp5nxLXdXtXyxwOdnILY1TDPVmKFhl4r4nSUG1r8bcFXGVa4Te" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js" integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV" crossorigin="anonymous"></script>
 </head>
@@ -859,6 +860,7 @@
       <button data-mode="recap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>Recap</button>
     </nav></h1>
   <div class="header-actions">
+    <button class="header-btn" id="map-btn" hidden></button>
     <button class="header-btn" id="add-btn" title="New task" aria-label="New task" hidden>+</button>
     <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10.5 20.5h3"/></svg>
@@ -955,6 +957,10 @@
       <label>Due Date</label>
       <input type="date" id="edit-date" />
     </div>
+    <div class="field" id="edit-topic-field">
+      <label for="edit-topic">Place on the map</label>
+      <select id="edit-topic"></select>
+    </div>
     <div class="modal-actions">
       <button class="btn-cancel" id="edit-cancel">Cancel</button>
       <button class="btn-save" id="edit-save">Save</button>
@@ -1022,6 +1028,7 @@
 </div>
 
 <script src="/day.js"></script>
+<script src="/map.js"></script>
 <script src="/player.js"></script>
 <script src="/yarn.js"></script>
 <script>
@@ -1233,6 +1240,7 @@
     document.getElementById('board').hidden = shut || dayOpen;
     document.getElementById('modes').hidden = shut;
     document.getElementById('app-name').hidden = !shut;
+    markView();
     if (shut) Day.show(null);
     else if (dayOpen && document.getElementById('day').hidden) { Day.show(mode); Day.load(); }
     document.getElementById('add-btn').hidden = shut;
@@ -1295,6 +1303,14 @@
     }
 
     return [...pastTasks, ...futureTasks];
+  }
+
+  /** What he finished lately, per topic: the map says when he last got to an area. Null: couldn't tell. */
+  async function fetchFinished() {
+    if (!SB_URL || !SB_KEY) return [];
+    const res = await sbFetch(`${SB_URL}/rest/v1/tasks?select=topic,completed_at&status=eq.done&topic=not.is.null&completed_at=not.is.null&order=completed_at.desc&limit=300`, { headers: sbHeaders() });
+    if (!res.ok) { console.error(`Finished tasks: ${res.status}`); return null; }
+    return res.json();
   }
 
   async function patchTask(taskId, updates) {
@@ -1474,14 +1490,14 @@
 
   // ── Demo data ───────────────────────────────────────────────────────────
   const DEMO_TASKS = [
-    { id: 'demo-0', title: 'Follow up with design review', priority: 1, due_date: localDateStr(-2), status: 'open' },
-    { id: 'demo-00', title: 'Submit expense report', priority: 2, due_date: localDateStr(-1), status: 'open' },
-    { id: 'demo-1', title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
-    { id: 'demo-2', title: 'Write experiment log', priority: 1, due_date: localDateStr(0), status: 'open' },
-    { id: 'demo-3', title: 'Ship kanban PWA', priority: 1, due_date: localDateStr(0), status: 'open' },
-    { id: 'demo-4', title: 'Update strategies doc', priority: 2, due_date: localDateStr(1), status: 'open' },
-    { id: 'demo-5', title: 'Call with advisor', priority: 0, due_date: localDateStr(1), status: 'open' },
-    { id: 'demo-6', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
+    { id: 'demo-0', topic: 'People / Write', title: 'Follow up with design review', priority: 1, due_date: localDateStr(-2), status: 'open' },
+    { id: 'demo-00', topic: 'Home / Paperwork', title: 'Submit expense report', priority: 2, due_date: localDateStr(-1), status: 'open' },
+    { id: 'demo-1', topic: 'Work / Plan', title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-2', topic: 'Work / Build', title: 'Write experiment log', priority: 1, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-3', topic: 'Work / Build', title: 'Ship kanban PWA', priority: 1, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-4', topic: 'Work / Plan', title: 'Update strategies doc', priority: 2, due_date: localDateStr(1), status: 'open' },
+    { id: 'demo-5', topic: 'People / Meet', title: 'Call with advisor', priority: 0, due_date: localDateStr(1), status: 'open' },
+    { id: 'demo-6', topic: 'People / Write', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
     { id: 'demo-7', title: 'Review product metrics', priority: 3, due_date: localDateStr(3), status: 'open' },
   ];
 
@@ -1498,6 +1514,9 @@
 
   // ── State ───────────────────────────────────────────────────────────────
   let tasks = [];
+  let finished = [];
+  // The Kanban has two looks: columns by day, or branches by topic (map.js). It opens the way he left it.
+  let asMap = localStorage.getItem('board-view') === 'map';
   // Agenda ('plan') and Recap are the Day view (day.js). /day is the agenda: the brew and the widget link there.
   const MODES = ['board', 'plan', 'recap']; // as in the bar: Kanban is the main view
   const PATHS = { plan: '/day', recap: '/recap', board: '/' };
@@ -1654,6 +1673,15 @@
     if (touchDrag) { boardStale = true; return; }
     const board = document.getElementById('board');
     const { scrollLeft, scrollTop } = board; // emptying the board would reset them
+    board.classList.toggle('is-map', asMap);
+    if (asMap) {
+      TaskMap.show(board, {
+        tasks, done: finished, tomorrow: localDateStr(1), undated: undatedCount, esc: escHtml, day: d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+        state: t => cardStateClass(t, new Date()), news: id => cardMarks.has(id), open: id => openEditModal(id),
+      });
+      board.scrollTop = scrollTop;
+      return;
+    }
     const dayScroll = Object.fromEntries([...board.children].map(c => [c.dataset.day, c.scrollTop]));
     board.innerHTML = '';
 
@@ -2327,7 +2355,7 @@
   // ── Edit Modal ──────────────────────────────────────────────────────────
   let sheetTask = null;   // the task the sheet opened with, kept even if it leaves the board
   let sheetOpened = null; // what the fields held before he touched them
-  const SHEET_FIELDS = { title: 'edit-title', description: 'edit-description', priority: 'edit-priority', due_date: 'edit-date' };
+  const SHEET_FIELDS = { title: 'edit-title', description: 'edit-description', priority: 'edit-priority', due_date: 'edit-date', topic: 'edit-topic' };
 
   // --- open sheet helpers ---
   /** A task the way the form fields hold it. */
@@ -2337,6 +2365,7 @@
       description: (task.description ?? '').replace(/\r\n?/g, '\n'),
       priority: String(task.priority ?? 3),
       due_date: task.due_date ?? '',
+      topic: task.topic ?? '',
     };
   }
 
@@ -2357,6 +2386,7 @@
     if (form.description.trim() !== opened.description.trim()) edits.description = form.description.trim() || null;
     if (form.priority !== opened.priority) edits.priority = parseInt(form.priority, 10);
     if (form.due_date && form.due_date !== opened.due_date) edits.due_date = form.due_date;
+    if (form.topic !== opened.topic) edits.topic = form.topic || null; // empty: the sorter picks again
     return edits;
   }
   // --- end open sheet helpers ---
@@ -2368,7 +2398,20 @@
     return form;
   }
 
+  /** Rebuilt only when the list changed, or it would close under his finger. */
+  function fillTopics(current) {
+    const box = document.getElementById('edit-topic'), was = box.value;
+    const html = '<option value="">Let it sort itself</option>' + TaskMap.topicChoices(tasks, finished, current)
+      .map(t => `<option value="${escHtml(t)}">${escHtml(t)}</option>`).join('');
+    if (box.dataset.list === html) return;
+    box.dataset.list = html;
+    box.innerHTML = html;
+    box.value = was;
+    if (box.selectedIndex < 0) box.value = '';
+  }
+
   function writeSheet(form) {
+    fillTopics(form.topic);
     const now = readSheet();
     for (const [k, id] of Object.entries(SHEET_FIELDS)) {
       if (form[k] === now[k]) continue; // leave his cursor alone
@@ -2651,6 +2694,7 @@
     document.querySelector('#edit-modal h2').textContent = creating ? 'New task' : 'Edit Task';
     document.getElementById('edit-save').textContent = creating ? 'Add' : 'Save';
     document.getElementById('edit-drop').style.display = creating ? 'none' : '';
+    document.getElementById('edit-topic-field').hidden = creating; // a new card gets its place by itself
     document.getElementById('edit-ask-field').hidden = creating; // it isn't on the board yet
   }
 
@@ -3385,7 +3429,7 @@
   }
 
   function scrollToCard(taskId) {
-    document.querySelector(`.task-card[data-id="${taskId}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
+    document.querySelector(`:is(.task-card, .map-card)[data-id="${taskId}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
   }
 
   // --- verdict saves ---
@@ -3499,7 +3543,7 @@
     return sbRpc('agent_decide', { p_id: id, p_decision: decision, p_feedback: feedback });
   }
 
-  const FIELD_WORDS = { due_date: 'date', priority: 'priority', title: 'title', description: 'description', notes: 'note', status: 'status', task_type: 'type' };
+  const FIELD_WORDS = { due_date: 'date', priority: 'priority', title: 'title', description: 'description', topic: 'place on the map', notes: 'note', status: 'status', task_type: 'type' };
 
   /** Agents' rows show in the inbox and in a card's sheet. He can have moved on to the other one. */
   function renderActions() {
@@ -3597,7 +3641,7 @@
     try {
       await commitAllPriorities(); // or the reload would undo taps still settling
       const savesBefore = saves, began = Date.now();
-      const [access, loaded, rows, sent] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), fetchInbox(), fetchAsks(), loadAttachmentCounts()]);
+      const [access, loaded, rows, sent, ended] = await Promise.all([SB_URL ? boardAccess() : 'owner', fetchTasks(), fetchInbox(), fetchAsks(), fetchFinished(), loadAttachmentCounts()]);
       // What came back may be older than what he did while it was on its way.
       if (byItself && (isBusy() || saves !== savesBefore)) return;
       // Or keep what we had. The open card also keeps its rows from before these lists begin.
@@ -3613,6 +3657,7 @@
       loadedAt = Date.now();
       if (shut) { tasks = []; return; }
       tasks = loaded;
+      if (ended) finished = ended;
       buildBoard();
       const typing = refreshSheet();
       if (typing) toast(typing);
@@ -3639,7 +3684,27 @@
     for (const b of document.querySelectorAll('#modes button')) {
       if (b.dataset.mode === mode) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
+    markView();
   }
+
+  /** The small icon beside the plus: it shows the look he'd switch to. */
+  function markView() {
+    const btn = document.getElementById('map-btn');
+    btn.hidden = dayOpen || document.getElementById('modes').hidden;
+    const label = asMap ? 'Show the days' : 'Show the topics';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="${asMap
+      ? 'M3 4h5v16H3zM10 4h5v10h-5zM17 4h4v13h-4z'
+      : 'M3 9.5h5v5H3zM8 12h9M8 12c5 0 4-7 9-7M8 12c5 0 4 7 9 7M17 3.5h4v3h-4zM17 10.5h4v3h-4zM17 17.5h4v3h-4z'}"/></svg>`;
+  }
+  document.getElementById('map-btn').addEventListener('click', () => {
+    asMap = !asMap;
+    localStorage.setItem('board-view', asMap ? 'map' : 'days');
+    markView();
+    buildBoard();
+    document.getElementById('board').scrollTo(0, 0);
+  });
 
   /** Names what is on screen of both pages, so the browser moves it from one to the other. */
   function nameCards(on) {
