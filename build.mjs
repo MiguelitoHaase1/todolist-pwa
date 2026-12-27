@@ -26,7 +26,7 @@ for (const f of ["day.js", "day.css", "player.js", "player.css", "yarn.js", "yar
 
 // The drawing board (Excalidraw), in pieces the page fetches only when a sketch is opened.
 await build({
-  entryPoints: { board: "sketch/board.jsx" },
+  entryPoints: { board: "sketch/session.jsx" },
   outdir: "dist/sketch", bundle: true, splitting: true, format: "esm", minify: true, target: "safari16",
   jsx: "automatic", conditions: ["production"], loader: { ".woff2": "file" },
   define: { "process.env.NODE_ENV": '"production"', "process.env.IS_PREACT": '"false"' },

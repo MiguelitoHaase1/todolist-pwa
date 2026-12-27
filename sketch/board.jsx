@@ -1,13 +1,16 @@
-// The drawing board itself: Excalidraw, loaded only when he opens a sketch.
-// Built into dist/sketch/ by build.mjs. sketch.js opens and closes it.
+// One tab of a drawing: Excalidraw, kept in step with the database (sync.js),
+// with an agent's suggestion on top (overlay.js). session.jsx opens and closes it.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { CaptureUpdateAction, Excalidraw, exportToBlob, getCommonBounds, reconcileElements, restoreElements } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
+import { makeOverlay } from './overlay.js';
+import { ghostsOf, openParts } from './proposal.js';
 import { makeSync } from './sync.js';
 
 const PICTURE_EDGE = 20;
 const LOOK_EVERY = 4000;
+const tool = type => ({ type, customType: null, locked: false, fromSelection: false, lastActiveTool: null });
 
 async function makePicture(all) {
   const elements = all.filter(e => !e.isDeleted);
@@ -24,10 +27,11 @@ async function makePicture(all) {
 }
 
 /**
- * host: { load, save, revNow, sendPicture, keep, kept, status }
+ * host: { load, save, revNow, sendPicture, keep, kept, status } for this tab
+ * on: what overlay.js needs. proposal: the open suggestion, or null.
  * Resolves once the board is there. close() resolves when all is saved.
  */
-export async function mount(el, host) {
+export async function openBoard(el, host, on, proposal) {
   const row = await host.load();
   const first = restoreElements(row?.elements ?? [], null).filter(e => !e.isDeleted);
   let api, sync, ready;
@@ -39,10 +43,11 @@ export async function mount(el, host) {
       excalidrawAPI={a => { api = a; }}
       initialData={{
         elements: first,
-        appState: { activeTool: { type: 'freedraw', customType: null, locked: false, fromSelection: false, lastActiveTool: null }, currentItemStrokeWidth: 1, viewBackgroundColor: '#ffffff' },
+        // With a suggestion open he looks and taps first. Otherwise the pen is ready.
+        appState: { activeTool: tool(proposal ? 'hand' : 'freedraw'), currentItemStrokeWidth: 1, viewBackgroundColor: '#ffffff' },
       }}
       // It hands out its API before it has put the first elements in, and those replace what is there.
-      onChange={(_, state) => { if (sync) sync.changed(); else if (api && !state.isLoading) ready(); }}
+      onChange={(_, state) => { if (sync) { sync.changed(); redraw(); } else if (api && !state.isLoading) ready(); }}
       autoFocus
       langCode="en"
       theme="light"
@@ -56,6 +61,32 @@ export async function mount(el, host) {
   await isReady;
 
   const all = () => api.getSceneElementsIncludingDeleted();
+  const overlay = makeOverlay(el.querySelector('.excalidraw'), api, on);
+  let drawnFor = '';
+  /** The suggestion follows his drawing: when he moves a box, its suggested arrow goes along. */
+  function redraw() {
+    if (!proposal && !drawnFor) return;
+    const parts = openParts(proposal), needed = new Set(parts.flatMap(p => [...(p.ids ?? []), ...(p.anchors ? [p.anchors.start.id, p.anchors.end.id] : [])]));
+    const now = proposal ? JSON.stringify([proposal.id, parts.map(p => p.key), all().filter(e => needed.has(e.id)).map(e => [e.id, e.version])]) : '';
+    if (now === drawnFor) return;
+    drawnFor = now;
+    overlay.draw(ghostsOf(all(), proposal?.parts ?? [])).catch(err => console.error(err));
+  }
+  function fit({ onlyIfHidden = false } = {}) {
+    const shown = [...all().filter(e => !e.isDeleted), ...ghostsOf(all(), proposal?.parts ?? []).flatMap(g => g.draw)];
+    if (onlyIfHidden && shown.length) {
+      const { scrollX, scrollY, zoom } = api.getAppState(), [x1, y1, x2, y2] = getCommonBounds(shown.filter(e => e.id.startsWith('s-')));
+      if ((x1 + scrollX) * zoom.value > 0 && (y1 + scrollY) * zoom.value > 60 && (x2 + scrollX) * zoom.value < el.clientWidth && (y2 + scrollY) * zoom.value < el.clientHeight - 80) return;
+    }
+    // Clear of Excalidraw's own buttons: along the top, and at the side or, on a phone, at the bottom.
+    const wide = el.clientWidth > 730;
+    if (shown.length) api.scrollToContent(shown, { fitToContent: true, animate: false, canvasOffsets: { top: 90, right: 40, bottom: wide ? 70 : 110, left: wide ? 230 : 20 } });
+  }
+
+  let touched = 0; // when he last had a finger or pencil on it
+  const touch = () => { touched = Date.now(); };
+  for (const type of ['pointerdown', 'pointermove']) el.addEventListener(type, touch, true);
+
   const picture = async rev => {
     const made = await makePicture(all());
     if (made) await host.sendPicture(rev, made.png, made.box);
@@ -72,7 +103,8 @@ export async function mount(el, host) {
   // Strokes this device couldn't save last time. The version decides, as always.
   const kept = host.kept();
   if (kept?.length) { takeIn(kept); sync.changed(); }
-  if (first.length) api.scrollToContent(undefined, { fitToContent: true, animate: false });
+  fit();
+  redraw();
 
   const leaving = () => {
     if (document.visibilityState !== 'hidden') { look(); return; }
@@ -86,6 +118,20 @@ export async function mount(el, host) {
   window.addEventListener('pagehide', leaving);
 
   return {
+    push: () => sync.push(),
+    refresh: () => sync.refresh(),
+    look: () => sync.look(),
+    pick: key => overlay.pick(key),
+    busy: is => overlay.busy(is),
+    fit,
+    idle: () => Date.now() - touched > 3000,
+    /** Another suggestion, the same one with fewer open parts, or none. */
+    suggest(next) {
+      const had = !!proposal;
+      proposal = next;
+      redraw();
+      if (had && !next && api.getAppState().activeTool.type === 'hand') api.setActiveTool({ type: 'freedraw' });
+    },
     async close() {
       try {
         await sync.finish();
@@ -93,6 +139,7 @@ export async function mount(el, host) {
         clearInterval(looking);
         document.removeEventListener('visibilitychange', leaving);
         window.removeEventListener('pagehide', leaving);
+        overlay.end();
         const elements = all(), rev = sync.rev, left = sync.unsaved().length;
         setTimeout(() => root.unmount());
         // The card is back already; the picture follows by itself.

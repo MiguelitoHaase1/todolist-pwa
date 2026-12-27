@@ -20,3 +20,70 @@
 .sketch-host { position: absolute; inset: 0; padding-bottom: env(safe-area-inset-bottom); touch-action: none; -webkit-user-select: none; user-select: none; }
 @media (max-width: 600px) { #sketch-title { visibility: hidden; } }
 #sketch .default-sidebar-trigger { display: none; } /* a shape library: not for a quick sketch */
+
+/* A suggestion waits (sketch/session.jsx, sketch/overlay.js) */
+#sketch, .sketch-mark, #edit-sketch-open { --suggest: #6741d9; --suggest-bg: #f3f0ff; }
+.sketch-mark.is-waiting { color: var(--suggest); }
+#edit-sketch-open.is-waiting { background: var(--suggest); border-color: var(--suggest); color: #fff; padding: 8px 12px; }
+.sk-session { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.sk-head { flex: none; position: relative; z-index: 5; background: var(--surface); }
+.sk-room { flex: 1; min-height: 0; position: relative; }
+
+.sk-head button { min-height: 44px; border: 1px solid var(--border-medium); background: var(--surface); color: var(--text); padding: 0 16px; font: 400 14px var(--mono); cursor: pointer; }
+.sk-head button:disabled, .sk-pill button:disabled { opacity: 0.5; cursor: default; }
+.sk-head button.sk-yes, .sk-pill .sk-yes { background: var(--suggest); border-color: var(--suggest); color: #fff; }
+
+.sk-tabs { display: flex; align-items: stretch; border-bottom: 1px solid var(--border-medium); padding: 0 calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left)); }
+.sk-tabs-list { flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
+.sk-head .sk-tab { flex: none; display: flex; align-items: center; gap: 6px; border: 0; border-bottom: 3px solid transparent; padding: 3px 12px 0; color: var(--text-muted); white-space: nowrap; }
+.sk-head .sk-tab span { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.sk-head .sk-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+.sk-head .sk-tab.is-pending span { border: 1px dashed var(--suggest); color: var(--suggest); padding: 2px 8px; }
+.sk-head .sk-tab i { width: 8px; height: 8px; border-radius: 50%; background: var(--suggest); }
+.sk-head .sk-tab.is-pending i { display: none; }
+.sk-head .sk-tab small { font-size: 11px; }
+.sk-head .sk-plus { font-size: 20px; min-width: 44px; justify-content: center; }
+.sk-head .sk-back { color: var(--text); }
+
+.sk-shade { position: fixed; inset: 0; z-index: 5; }
+.sk-menu { position: absolute; z-index: 6; top: 52px; left: 8px; width: min(320px, calc(100vw - 16px)); max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--border-medium); box-shadow: 0 8px 24px rgba(27, 40, 64, 0.18); }
+.sk-menu.is-right { left: auto; right: 8px; }
+.sk-menu label, .sk-menu p { font: 400 12px var(--mono); color: var(--text-muted); }
+.sk-menu input { display: block; width: 100%; margin-top: 6px; min-height: 44px; padding: 0 10px; border: 1px solid var(--border-medium); background: #fff; color: var(--text); font: 400 16px var(--serif); }
+.sk-menu button { text-align: left; padding: 8px 12px; }
+.sk-menu button small { display: block; color: var(--text-muted); font-size: 12px; }
+
+.sk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 10px calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); background: var(--suggest-bg); border-bottom: 1px dashed var(--suggest); }
+.sk-says { flex: 1 1 300px; min-width: 0; }
+.sk-says p { font: 400 16px/1.35 var(--serif); color: var(--text); }
+.sk-says small { display: block; margin-top: 2px; font: 400 12px/1.4 var(--mono); color: var(--text-secondary); }
+.sk-do { display: flex; gap: 8px; }
+.sk-asking { flex: 1 1 100%; display: flex; gap: 8px; align-items: flex-end; }
+.sk-asking textarea { flex: 1; min-width: 0; padding: 10px; border: 1px solid var(--suggest); background: #fff; color: var(--text); font: 400 16px/1.4 var(--serif); resize: vertical; }
+@media (max-width: 700px) {
+  .sk-bar { gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+  .sk-says { flex-basis: 100%; }
+  .sk-do { flex: 1 1 100%; }
+  .sk-do button { flex: 1 1 auto; padding: 0 8px; font-size: 13px; }
+  .sk-asking { flex-direction: column; align-items: stretch; }
+}
+
+/* On top of the canvas, under Excalidraw's own buttons */
+.sk-layer, .sk-marks { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.sk-layer > div { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.sk-layer svg { display: block; overflow: visible; }
+.sk-ghost { opacity: 0.9; }
+.sk-layer.has-pick > div:not(.is-picked):not(.sk-over):not(.is-change) { opacity: 0.3; } /* not a changed item: the old one would show through */
+.sk-over { background: rgba(255, 255, 255, 0.94); outline: 1.5px dotted #6741d9; }
+.sk-way path { stroke: #6741d9; stroke-width: 1.5; stroke-dasharray: 2 5; fill: none; }
+.sk-cross { outline: 2px dashed #e03131; background: rgba(255, 255, 255, 0.45); }
+.sk-cross path { stroke: #e03131; stroke-width: 2; fill: none; }
+.sk-mark { position: absolute; left: 0; top: 0; width: 44px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; pointer-events: auto; cursor: pointer; }
+.sk-mark span { width: 26px; height: 26px; border-radius: 50%; background: #6741d9; color: #fff; border: 2px solid #fff; display: grid; place-items: center; font: 500 16px/1 var(--mono); box-shadow: 0 1px 4px rgba(27, 40, 64, 0.35); }
+.sk-mark.is-arrow span { width: 20px; height: 20px; font-size: 13px; }
+.sk-mark.is-remove span { background: #e03131; }
+.sk-mark.is-picked span { outline: 3px solid var(--marker); }
+.sk-pill { position: absolute; left: 0; top: 0; z-index: 4; max-width: min(340px, calc(100% - 16px)); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid #6741d9; box-shadow: 0 8px 24px rgba(27, 40, 64, 0.25); pointer-events: auto; }
+.sk-pill[hidden] { display: none; }
+.sk-pill p { grid-column: 1 / -1; font: 400 15px/1.35 var(--serif); color: var(--text); overflow-wrap: anywhere; }
+.sk-pill button { min-height: 48px; min-width: 120px; border: 1px solid var(--border-medium); background: var(--surface); color: var(--text); font: 400 14px var(--mono); cursor: pointer; }
