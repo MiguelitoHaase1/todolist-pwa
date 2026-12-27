@@ -28,7 +28,8 @@ export function makeOverlay(room, api, on) {
     }
     for (const g of shown) {
       const [x, y] = at(...g.spot);
-      g.button.style.transform = `translate(${x - 22}px, ${y - 22}px)`;
+      g.button.style.transform = `translate(${x - 22 + g.beside}px, ${y - 22 - g.beside}px)`;
+      g.button.style.setProperty('--dot', Math.min(1, Math.max(0.55, view.zoom * 1.3))); // zoomed out it would cover the words; the place to tap stays 44px
     }
     const g = shown.find(s => s.part.key === picked);
     if (!g) return;
@@ -85,7 +86,8 @@ export function makeOverlay(room, api, on) {
       const button = make('button', `sk-mark is-${g.part.op}${g.arrow ? ' is-arrow' : ''}`, { type: 'button', title: on.say(g.part.key), onclick: () => { on.pick(picked === g.part.key ? null : g.part.key); } });
       button.setAttribute('aria-label', on.say(g.part.key));
       button.append(make('span', '', { textContent: SIGN[g.part.op] }));
-      return { ...g, placed: nodes, nodes: nodes.map(n => n[0]), button, spot };
+      const beside = g.draw.length && g.draw.every(e => e.type === 'text') ? 9 : 0; // loose words have no corner to sit on
+      return { ...g, beside, placed: nodes, nodes: nodes.map(n => n[0]), button, spot };
     }));
     if (mine !== round) return;
     shown = made;
