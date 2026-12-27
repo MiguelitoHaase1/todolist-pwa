@@ -3766,7 +3766,8 @@
   Sketch.init({
     fetch: path => sbFetch(SB_URL + path, { headers: sbHeaders() }),
     rpc: sbRpc,
-    say: text => toast(escHtml(text)),
+    say: (text, undo) => toast(escHtml(text), undo),
+    asked: ask => { asks = [ask, ...asks.filter(a => a.id !== ask.id)]; if (editingId === ask.task_id) { showSheetAsks(); showSheetActions(ask.task_id); } watchAsks(); },
     redraw: () => buildBoard(),
   });
   Yarn.init({

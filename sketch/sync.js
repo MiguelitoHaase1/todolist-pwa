@@ -87,6 +87,14 @@ export function makeSync({ mine, takeIn, save, load, revNow, picture, keep, stat
     if (pictured < rev) pictureSoon();
   }
 
+  /** Something else changed the drawing for him: he accepted a suggestion, or went back. */
+  async function refresh() {
+    await push();
+    await pull();
+    changed();
+    if (pictured < rev) pictureSoon();
+  }
+
   function pictureSoon() {
     clearTimeout(pictureTimer);
     if (!stopped) pictureTimer = setTimeout(() => sendPicture().catch(err => console.error(err)), pictureWait);
@@ -114,5 +122,5 @@ export function makeSync({ mine, takeIn, save, load, revNow, picture, keep, stat
     }
   }
 
-  return { start, changed, push, look, sendPicture, finish, unsaved, get rev() { return rev; } };
+  return { start, changed, push, look, refresh, sendPicture, finish, unsaved, get rev() { return rev; } };
 }
