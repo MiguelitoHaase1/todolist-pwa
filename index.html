@@ -1659,7 +1659,7 @@
   function columnIndex(column, shownIds, id, index) {
     const rest = column.map(t => t.id).filter(x => x !== id);
     const others = shownIds.filter(x => x !== id);
-    if (others.length === 0) return column.findIndex(t => t.id === id);
+    if (index === shownIds.indexOf(id)) return column.findIndex(t => t.id === id); // put back where it was
     return index < others.length ? rest.indexOf(others[index]) : rest.indexOf(others.at(-1)) + 1;
   }
   // --- end who does it ---
@@ -1817,6 +1817,16 @@
     return orderColumn(tasks.filter(t => t.due_date && def.match(t.due_date)));
   }
 
+  /** A redraw would wipe a new task he is halfway through typing. */
+  function halfTyped() {
+    return [...document.querySelectorAll('.add-task-form.open .add-title')].some(i => i.value.trim());
+  }
+  function blockedByNewTask() {
+    if (!halfTyped()) return false;
+    toast('Add or cancel your new task first');
+    return true;
+  }
+
   function drawWhoBar() {
     const bar = document.getElementById('who-bar'), counts = whoCounts(tasks);
     if (!bar.children.length) {
@@ -1830,7 +1840,7 @@
   document.getElementById('who-bar').addEventListener('click', e => {
     const who = e.target.closest('button')?.dataset.who;
     if (!who) return;
-    if ([...document.querySelectorAll('.add-task-form.open .add-title')].some(i => i.value.trim())) { toast('Add or cancel your new task first'); return; }
+    if (blockedByNewTask()) return;
     const board = document.getElementById('board'), days = () => [...board.querySelectorAll('.column')];
     const left = c => c.offsetLeft - board.offsetLeft - 20;
     const day = days().findLast(c => left(c) <= board.scrollLeft + 40)?.dataset.day;
@@ -1899,7 +1909,9 @@
   async function reorderWithin(zone, taskId, index) {
     const shown = [...zone.querySelectorAll('.task-card')].map(c => c.dataset.id);
     const ordered = columnTasks(buildColumnDefs().find(d => d.id === zone.dataset.col));
-    await saveOrder(reorderPatch(ordered, taskId, columnIndex(ordered, shown, taskId, index)).patches, 'Reorder failed — reloading');
+    const at = columnIndex(ordered, shown, taskId, index);
+    if (ordered[at]?.id === taskId) return; // nothing moved, so nothing to pin
+    await saveOrder(reorderPatch(ordered, taskId, at).patches, 'Reorder failed — reloading');
   }
 
   /** Pin a card that just landed, if its column is hand-ordered. */
@@ -3530,7 +3542,7 @@
 
   function scrollToCard(taskId) {
     const task = tasks.find(t => t.id === taskId);
-    if (task && !onlyWho([task], whoFilter).length) { whoFilter = null; buildBoard(); } // the filter hid it
+    if (task && !onlyWho([task], whoFilter).length && !halfTyped()) { whoFilter = null; buildBoard(); } // the filter hid it
     document.querySelector(`:is(.task-card, .map-card)[data-id="${taskId}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
   }
 
@@ -3802,7 +3814,7 @@
       : 'M3 9.5h5v5H3zM8 12h9M8 12c5 0 4-7 9-7M8 12c5 0 4 7 9 7M17 3.5h4v3h-4zM17 10.5h4v3h-4zM17 17.5h4v3h-4z'}"/></svg>`;
   }
   document.getElementById('map-btn').addEventListener('click', () => {
-    if ([...document.querySelectorAll('.add-task-form.open .add-title')].some(i => i.value.trim())) { toast('Add or cancel your new task first'); return; }
+    if (blockedByNewTask()) return;
     asMap = !asMap;
     localStorage.setItem('board-view', asMap ? 'map' : 'days');
     markView();

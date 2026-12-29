@@ -51,6 +51,11 @@ describe("dragging while the filter is on", () => {
     const ids = column.map((x) => x.id);
     for (let i = 0; i < ids.length; i++) assert.equal(columnIndex(column, ids, "a", i), i);
   });
+  it("a card put back where it was stays there, also past a hidden neighbour", () => {
+    assert.equal(columnIndex(column, shown, "a", 0), 1);
+    assert.equal(columnIndex(column, shown, "b", 1), 3);
+    assert.equal(columnIndex(column, shown, "c", 2), 5);
+  });
   it("a card alone on screen stays where it was", () => { assert.equal(columnIndex(column, ["b"], "b", 0), 3); });
 });
 
@@ -61,6 +66,14 @@ describe("on the card", () => {
     assert.deepEqual(sheetEdits(opened, { ...opened, who: "ai" }), { who: "ai", who_fixed: true });
     assert.deepEqual(sheetEdits(opened, { ...opened, who: "" }), { who: null, who_fixed: false });
     assert.deepEqual(sheetEdits(opened, { ...opened }), {});
+  });
+  it("a half-typed task blocks the filter", () => {
+    const i = html.indexOf("getElementById('who-bar').addEventListener");
+    assert.match(html.slice(i, html.indexOf("\n  });", i)), /blockedByNewTask\(\)\) return/);
+  });
+  it("opening a hidden card from the inbox doesn't wipe a half-typed task", () => {
+    const i = html.indexOf("function scrollToCard(");
+    assert.match(html.slice(i, html.indexOf("\n  }", i)), /!halfTyped\(\)/);
   });
   it("the map takes the filter too", () => { assert.match(html, /TaskMap\.show\(board, \{\s*tasks: onlyWho\(tasks, whoFilter\)/); });
 });
