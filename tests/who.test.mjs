@@ -39,7 +39,7 @@ describe("behind one icon", () => {
   it("wears the colour of the filter that is on, so hidden cards are no surprise", () => {
     assert.match(fn("function drawWhoBar("), /btn\.dataset\.who = whoFilter \?\? ''/);
   });
-  it("closes when he leaves the Kanban", () => { assert.match(fn("function markView("), /openWho\(false\)/); });
+  it("closes when he leaves the Kanban, not when the board reloads by itself", () => { assert.match(fn("function markView("), /if \(btn\.hidden\) openWho\(false\)/); });
 });
 
 describe("the colour", () => {

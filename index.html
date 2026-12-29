@@ -1871,6 +1871,7 @@
     const who = e.target.closest('button')?.dataset.who;
     if (!who) return;
     openWho(false);
+    document.getElementById('who-btn').focus({ preventScroll: true });
     if (blockedByNewTask()) return;
     const board = document.getElementById('board'), days = () => [...board.querySelectorAll('.column')];
     const left = c => c.offsetLeft - board.offsetLeft - 20;
@@ -3845,7 +3846,7 @@
     const btn = document.getElementById('map-btn');
     btn.hidden = dayOpen || document.getElementById('modes').hidden;
     document.getElementById('who-btn').hidden = btn.hidden;
-    openWho(false);
+    if (btn.hidden) openWho(false); // not on a reload: he may be choosing
     const label = asMap ? 'Show the days' : 'Show the topics';
     btn.title = label;
     btn.setAttribute('aria-label', label);
