@@ -79,8 +79,8 @@ describe("on the card", () => {
   const { sheetValues, sheetEdits } = block("open sheet helpers", "sheetValues, sheetEdits");
   it("keeps what he picks, away from the sorter, and hands it back when he clears it", () => {
     const opened = sheetValues({ title: "x", who: "me" });
-    assert.deepEqual(sheetEdits(opened, { ...opened, who: "ai" }), { who: "ai", who_fixed: true });
-    assert.deepEqual(sheetEdits(opened, { ...opened, who: "" }), { who: null, who_fixed: false });
+    assert.deepEqual(sheetEdits(opened, { ...opened, who: "ai" }), { who: "ai", who_fixed: true, who_tried: false });
+    assert.deepEqual(sheetEdits(opened, { ...opened, who: "" }), { who: null, who_fixed: false, who_tried: false });
     assert.deepEqual(sheetEdits(opened, { ...opened }), {});
   });
   it("a half-typed task blocks the filter", () => {
