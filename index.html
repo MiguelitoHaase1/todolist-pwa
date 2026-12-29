@@ -425,12 +425,16 @@
     [data-who="prep"] { --who: var(--who-prep); --on-who: var(--text); }
     [data-who="ai"] { --who: var(--who-ai); }
     .task-card:not([data-who=""]) { background: linear-gradient(var(--who), var(--who)) left / 6px 100% no-repeat var(--surface); padding-left: 18px; }
-    #who-bar { display: flex; flex: none; gap: 8px; padding: 10px 20px; overflow-x: auto; scrollbar-width: none; }
-    #who-bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 13px/1 var(--mono); white-space: nowrap; cursor: pointer; }
-    #who-bar button::before { content: ""; width: 10px; height: 10px; background: var(--who); }
-    @media (max-width: 700px) { #who-bar { gap: 6px; padding: 10px 16px; } #who-bar button { padding: 0 7px; gap: 5px; font-size: 12px; } }
-    #who-bar button[aria-pressed="true"] { background: var(--who); border-color: var(--who); color: var(--on-who, var(--surface)); }
+    /* The filter: one icon in the top bar, the three choices under it. The icon wears the colour that is on. */
+    #who-btn { display: inline-flex; align-items: center; justify-content: center; }
+    #who-btn svg { width: 20px; height: 20px; }
+    #who-btn:not([data-who=""]), #who-bar button[aria-pressed="true"] { background: var(--who); border-color: var(--who); color: var(--on-who, var(--surface)); }
+    #who-bar { position: fixed; top: calc(var(--bar-height) - 1px); right: calc(16px + env(safe-area-inset-right)); z-index: 10; background: var(--surface); border: 1px solid var(--border-medium); }
+    #who-bar button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 16px; border: 0; background: none; color: var(--text); font: 14px/1 var(--mono); white-space: nowrap; cursor: pointer; }
+    #who-bar button + button { border-top: 1px solid var(--border); }
+    #who-bar button::before { content: ""; width: 12px; height: 12px; background: var(--who); }
     #who-bar button[aria-pressed="true"]::before { background: var(--on-who, var(--surface)); }
+    @media (max-width: 360px) { #top-bar .header-actions { gap: 4px; } #top-bar .header-btn { min-width: 40px; padding: 6px 8px; } }
     .task-card.is-snoozed { opacity: 0.45; }
     .task-card.is-next {
       border-color: var(--text);
@@ -879,6 +883,7 @@
     </nav></h1>
   <div class="header-actions">
     <button class="header-btn" id="map-btn" hidden></button>
+    <button class="header-btn" id="who-btn" data-who="" aria-expanded="false" aria-controls="who-bar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/></svg></button>
     <button class="header-btn" id="add-btn" title="New task" aria-label="New task" hidden>+</button>
     <button class="header-btn" id="bell-btn" title="What your agents did" aria-label="Inbox" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6M4 17h16M10.5 20.5h3"/></svg>
@@ -1846,10 +1851,26 @@
       b.textContent = `${WHO[b.dataset.who]} ${counts[b.dataset.who]}`;
       b.setAttribute('aria-pressed', b.dataset.who === whoFilter);
     }
+    const btn = document.getElementById('who-btn');
+    btn.dataset.who = whoFilter ?? '';
+    btn.title = whoFilter ? `Filter: ${WHO[whoFilter]}` : 'Filter by who does it';
+    btn.setAttribute('aria-label', btn.title);
   }
+  function openWho(open) {
+    document.getElementById('who-bar').hidden = !open;
+    document.getElementById('who-btn').setAttribute('aria-expanded', open);
+  }
+  document.getElementById('who-btn').addEventListener('click', () => openWho(document.getElementById('who-bar').hidden));
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#who-bar, #who-btn')) openWho(false); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || document.getElementById('who-bar').hidden) return;
+    openWho(false);
+    document.getElementById('who-btn').focus();
+  });
   document.getElementById('who-bar').addEventListener('click', e => {
     const who = e.target.closest('button')?.dataset.who;
     if (!who) return;
+    openWho(false);
     if (blockedByNewTask()) return;
     const board = document.getElementById('board'), days = () => [...board.querySelectorAll('.column')];
     const left = c => c.offsetLeft - board.offsetLeft - 20;
@@ -3823,7 +3844,8 @@
   function markView() {
     const btn = document.getElementById('map-btn');
     btn.hidden = dayOpen || document.getElementById('modes').hidden;
-    document.getElementById('who-bar').hidden = btn.hidden;
+    document.getElementById('who-btn').hidden = btn.hidden;
+    openWho(false);
     const label = asMap ? 'Show the days' : 'Show the topics';
     btn.title = label;
     btn.setAttribute('aria-label', label);
