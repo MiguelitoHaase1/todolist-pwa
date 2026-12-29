@@ -19,6 +19,8 @@
 .map-card { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 3px 0; background: none; border: 0; color: var(--text); font: 16px/1.2 var(--serif); text-align: left; cursor: pointer; }
 .map-card span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .map-card:hover span { text-decoration: underline; text-underline-offset: 3px; }
+/* Who does it, at the far end: the near one is the branch. */
+.map-card:not([data-who=""]) { background: linear-gradient(var(--who), var(--who)) right / 5px calc(100% - 8px) no-repeat; padding-right: 14px; }
 .map-card.is-snoozed { opacity: 0.45; }
 .map-card.is-next span { font-weight: 500; }
 .map-box:focus-visible, .map-card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

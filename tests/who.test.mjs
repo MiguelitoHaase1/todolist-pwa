@@ -16,7 +16,7 @@ const block = (name, out) => {
   assert.ok(a > 0 && b > a, name);
   return new Function(`${html.slice(a, b)}; return { ${out} };`)();
 };
-const { WHO, onlyWho, whoCounts, whoClass, columnIndex } = block("who does it", "WHO, onlyWho, whoCounts, whoClass, columnIndex");
+const { WHO, onlyWho, whoCounts, whoOf, columnIndex } = block("who does it", "WHO, onlyWho, whoCounts, whoOf, columnIndex");
 const t = (id, who) => ({ id, who });
 const all = [t("a", "me"), t("b", "prep"), t("c", "ai"), t("d", null), t("e", "me")];
 
@@ -33,9 +33,9 @@ describe("the filter", () => {
 describe("the colour", () => {
   it("each kind has its own, and an unsorted card has none", () => {
     assert.deepEqual(Object.keys(WHO), ["me", "prep", "ai"]);
-    assert.equal(whoClass(t("a", "prep")), " who-prep");
-    assert.equal(whoClass(t("a", null)), "");
-    assert.equal(whoClass(t("a", 'x" onclick="')), "");
+    assert.equal(whoOf(t("a", "prep")), "prep");
+    assert.equal(whoOf(t("a", null)), "");
+    assert.equal(whoOf(t("a", 'x" onclick="')), "");
     for (const k of Object.keys(WHO)) assert.ok(html.includes(`--who-${k}:`));
   });
 });

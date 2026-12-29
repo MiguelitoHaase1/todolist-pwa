@@ -41,10 +41,10 @@ const TaskMap = (() => {
   const shut = new Set((() => { try { return JSON.parse(localStorage.getItem(SHUT)) ?? []; } catch { return []; } })());
   let watcher;
 
-  function show(board, { tasks, done, tomorrow, undated, esc, day, state, news, open }) {
+  function show(board, { tasks, done, tomorrow, undated, esc, day, state, who, news, open }) {
     const root = document.createElement('div');
     root.className = 'map';
-    const card = c => `<button type="button" class="map-card${state(c)}${c.soon ? ' is-soon' : ''}" data-id="${c.id}"><i class="map-dot"></i><span>${c.is_next ? '★ ' : ''}${esc(c.title)}</span>${news(c.id) ? '<b class="map-news" role="img" aria-label="New from an agent"></b>' : ''}</button>`;
+    const card = c => `<button type="button" class="map-card${state(c)}${c.soon ? ' is-soon' : ''}" data-id="${c.id}" data-who="${who(c)}"><i class="map-dot"></i><span>${c.is_next ? '★ ' : ''}${esc(c.title)}</span>${news(c.id) ? '<b class="map-news" role="img" aria-label="New from an agent"></b>' : ''}</button>`;
     root.innerHTML = `<svg class="map-lines" aria-hidden="true"></svg>
       <div class="map-head"><b class="map-root">${tasks.length}</b><p><i class="map-dot is-key"></i> due by tomorrow. Tap an area to fold it.${undated ? ` ${undated} without a date ${undated === 1 ? 'isn\'t' : 'aren\'t'} shown.` : ''}</p></div>
       ${branches(tasks, done, tomorrow).map(a => `
@@ -62,7 +62,7 @@ const TaskMap = (() => {
       if (!shut.delete(area)) shut.add(area);
       localStorage.setItem(SHUT, JSON.stringify([...shut]));
       const { scrollTop } = board;
-      show(board, { tasks, done, tomorrow, undated, esc, day, state, news, open });
+      show(board, { tasks, done, tomorrow, undated, esc, day, state, who, news, open });
       board.scrollTop = scrollTop;
       [...board.querySelectorAll('.map-box')].find(b => b.dataset.area === area)?.focus({ preventScroll: true });
     });
