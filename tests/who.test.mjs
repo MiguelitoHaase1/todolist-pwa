@@ -16,7 +16,7 @@ const block = (name, out) => {
   assert.ok(a > 0 && b > a, name);
   return new Function(`${html.slice(a, b)}; return { ${out} };`)();
 };
-const { WHO, onlyWho, whoCounts, whoOf, columnIndex } = block("who does it", "WHO, onlyWho, whoCounts, whoOf, columnIndex");
+const { WHO, onlyWho, whoCounts, whoOf, columnIndex, stepsOf } = block("who does it", "WHO, onlyWho, whoCounts, whoOf, columnIndex, stepsOf");
 const t = (id, who) => ({ id, who });
 const all = [t("a", "me"), t("b", "prep"), t("c", "ai"), t("d", null), t("e", "me")];
 
@@ -59,12 +59,28 @@ describe("dragging while the filter is on", () => {
   it("a card alone on screen stays where it was", () => { assert.equal(columnIndex(column, ["b"], "b", 0), 3); });
 });
 
+describe("the steps (bf4bcf5d)", () => {
+  it("says what the AI does first and what is left for him", () => {
+    assert.deepEqual(stepsOf({ who: "prep", ai_step: "Draft the mail", your_step: "Send it" }), [["AI first", "Draft the mail"], ["Then you", "Send it"]]);
+    assert.deepEqual(stepsOf({ who: "ai", ai_step: "Build it", your_step: null }), [["AI first", "Build it"]]);
+  });
+  it("says nothing on his own card, or before they are written", () => {
+    assert.deepEqual(stepsOf({ who: "me", ai_step: "x" }), []);
+    assert.deepEqual(stepsOf({ who: "prep", ai_step: null, your_step: "x" }), []);
+    assert.deepEqual(stepsOf(undefined), []);
+  });
+  it("shows them as text, and drops them when he changes the title or who does it", () => {
+    assert.match(html, /stepsOf\([^)]*\)[^;]*escHtml\(text\)/);
+    assert.match(html, /'who' in updates \|\| 'title' in updates\) task\.ai_step = null/);
+  });
+});
+
 describe("on the card", () => {
   const { sheetValues, sheetEdits } = block("open sheet helpers", "sheetValues, sheetEdits");
   it("keeps what he picks, away from the sorter, and hands it back when he clears it", () => {
     const opened = sheetValues({ title: "x", who: "me" });
-    assert.deepEqual(sheetEdits(opened, { ...opened, who: "ai" }), { who: "ai", who_fixed: true });
-    assert.deepEqual(sheetEdits(opened, { ...opened, who: "" }), { who: null, who_fixed: false });
+    assert.deepEqual(sheetEdits(opened, { ...opened, who: "ai" }), { who: "ai", who_fixed: true, who_tried: false });
+    assert.deepEqual(sheetEdits(opened, { ...opened, who: "" }), { who: null, who_fixed: false, who_tried: false });
     assert.deepEqual(sheetEdits(opened, { ...opened }), {});
   });
   it("a half-typed task blocks the filter", () => {

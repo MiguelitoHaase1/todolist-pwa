@@ -20,7 +20,7 @@
 
     /* The Time To Build look, the light version (e7f3306e). Values from
        build-system/skills/design-ttb/assets/tokens.css. Serif is what a person
-       writes, mono is what a form prints. Red means P0 and nothing else. */
+       writes, mono is what a form prints. Red means P0, or a card only he can do (the strip). */
     :root {
       --bg: #EBF1E4;              /* paper */
       --grid: rgba(60, 110, 70, 0.08);
@@ -38,9 +38,9 @@
       --p2: #86681A;
       --p3: #5D687B;
       --p4: #6C668C;
-      --who-me: #1B2840;          /* who does it (fe10ca3e): him, */
-      --who-prep: #2F74AD;        /* an agent first and then him, */
-      --who-ai: #8A4FA3;          /* an agent alone */
+      --who-me: #C2402F;          /* who does it, his traffic light (fe10ca3e): red is only him, */
+      --who-prep: #E3AC1B;        /* yellow an agent first and then him, darker than the marker, */
+      --who-ai: #3B8456;          /* green an agent alone */
       --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
       --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
       --col-width: min(300px, 85vw);
@@ -195,6 +195,9 @@
     .ask-continue { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .ask-continue button { min-height: 44px; padding: 6px 14px; }
     .ask-continue button:disabled { opacity: 0.4; cursor: default; }
+    #edit-steps { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin-bottom: 10px; line-height: 1.35; }
+    #edit-steps dt { font: 12px/1.8 var(--mono); color: var(--text-secondary); }
+    #edit-steps dd { overflow-wrap: anywhere; }
     .ask-line { margin-top: 10px; padding: 6px 10px; border-left: 2px solid var(--border-medium); background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
     .ask-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
     .ask-words.is-full { display: block; white-space: pre-wrap; }
@@ -419,15 +422,15 @@
     .snooze-btn[aria-pressed="true"], .next-btn[aria-pressed="true"] { color: var(--text); background: var(--marker); }
     /* Who does it: a strip inside the edge, so it sits beside the yellow of the next card. */
     [data-who="me"] { --who: var(--who-me); }
-    [data-who="prep"] { --who: var(--who-prep); }
+    [data-who="prep"] { --who: var(--who-prep); --on-who: var(--text); }
     [data-who="ai"] { --who: var(--who-ai); }
     .task-card:not([data-who=""]) { background: linear-gradient(var(--who), var(--who)) left / 6px 100% no-repeat var(--surface); padding-left: 18px; }
     #who-bar { display: flex; flex: none; gap: 8px; padding: 10px 20px; overflow-x: auto; scrollbar-width: none; }
     #who-bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 13px/1 var(--mono); white-space: nowrap; cursor: pointer; }
     #who-bar button::before { content: ""; width: 10px; height: 10px; background: var(--who); }
     @media (max-width: 700px) { #who-bar { gap: 6px; padding: 10px 16px; } #who-bar button { padding: 0 7px; gap: 5px; font-size: 12px; } }
-    #who-bar button[aria-pressed="true"] { background: var(--who); border-color: var(--who); color: var(--surface); }
-    #who-bar button[aria-pressed="true"]::before { background: var(--surface); }
+    #who-bar button[aria-pressed="true"] { background: var(--who); border-color: var(--who); color: var(--on-who, var(--surface)); }
+    #who-bar button[aria-pressed="true"]::before { background: var(--on-who, var(--surface)); }
     .task-card.is-snoozed { opacity: 0.45; }
     .task-card.is-next {
       border-color: var(--text);
@@ -947,6 +950,7 @@
     </div>
     <div class="field" id="edit-ask-field">
       <label for="edit-ask">Do it now</label>
+      <dl id="edit-steps" hidden></dl>
       <textarea id="edit-ask" maxlength="1500" rows="2" placeholder="What should be done with this?"></textarea>
       <div class="ask-send"><span id="edit-ask-note"></span><button type="button" class="header-btn primary" id="edit-ask-send" disabled>Send to Discord</button></div>
       <div class="ask-continue" id="edit-continue" hidden></div>
@@ -1530,12 +1534,12 @@
   const DEMO_TASKS = [
     { id: 'demo-0', who: 'prep', topic: 'People / Write', title: 'Follow up with design review', priority: 1, due_date: localDateStr(-2), status: 'open' },
     { id: 'demo-00', who: 'me', topic: 'Home / Paperwork', title: 'Submit expense report', priority: 2, due_date: localDateStr(-1), status: 'open' },
-    { id: 'demo-1', who: 'me', topic: 'Work / Plan', title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-1', who: 'me', topic: 'Work / Plan', ai_step: null, title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
     { id: 'demo-2', who: 'ai', topic: 'Work / Build', title: 'Write experiment log', priority: 1, due_date: localDateStr(0), status: 'open' },
     { id: 'demo-3', who: 'ai', topic: 'Work / Build', title: 'Ship kanban PWA', priority: 1, due_date: localDateStr(0), status: 'open' },
     { id: 'demo-4', who: 'prep', topic: 'Work / Plan', title: 'Update strategies doc', priority: 2, due_date: localDateStr(1), status: 'open' },
     { id: 'demo-5', who: 'me', topic: 'People / Meet', title: 'Call with advisor', priority: 0, due_date: localDateStr(1), status: 'open' },
-    { id: 'demo-6', who: 'prep', topic: 'People / Write', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
+    { id: 'demo-6', who: 'prep', topic: 'People / Write', ai_step: 'Write a first version from this month\'s numbers', your_step: 'Read it, change the tone and send it', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
     { id: 'demo-7', title: 'Review product metrics', priority: 3, due_date: localDateStr(3), status: 'open' },
   ];
 
@@ -1653,6 +1657,12 @@
 
   function whoOf(task) {
     return WHO[task.who] ? task.who : '';
+  }
+
+  /** What an agent does first on this card, and what is left for him. */
+  function stepsOf(task) {
+    if (!task?.ai_step || task.who === 'me') return [];
+    return [['AI first', task.ai_step], ['Then you', task.your_step]].filter(([, text]) => text);
   }
 
   /** He drops between the cards he sees. This is that place in the whole column, hidden cards included. */
@@ -2494,7 +2504,7 @@
     if (form.priority !== opened.priority) edits.priority = parseInt(form.priority, 10);
     if (form.due_date && form.due_date !== opened.due_date) edits.due_date = form.due_date;
     if (form.topic !== opened.topic) edits.topic = form.topic || null; // empty: the sorter picks again
-    if (form.who !== opened.who) Object.assign(edits, { who: form.who || null, who_fixed: form.who !== '' }); // the sorter learns from his picks
+    if (form.who !== opened.who) Object.assign(edits, { who: form.who || null, who_fixed: form.who !== '', who_tried: false }); // the sorter learns from his picks
     return edits;
   }
   // --- end open sheet helpers ---
@@ -3064,6 +3074,7 @@
     // A new level or a new day starts the card at its P level.
     if ('priority' in updates || 'due_date' in updates) updates.sort_order = null;
     Object.assign(task, updates);
+    if ('who' in updates || 'title' in updates) task.ai_step = null; // the database does the same: they no longer fit
     buildBoard();
     if (Object.keys(updates).length === 0) return;
     await inOrder(() => patchTask(task.id, updates));
@@ -3139,8 +3150,15 @@
     } catch (err) { console.error(err); return null; }
   }
 
+  function showSteps() {
+    const box = document.getElementById('edit-steps');
+    box.innerHTML = stepsOf(tasks.find(t => t.id === editingId)).map(([who, text]) => `<dt>${who}</dt><dd>${escHtml(text)}</dd>`).join('');
+    box.hidden = !box.innerHTML;
+  }
+
   /** Where Continue can go, and a prompt that failed. All the others are in the yarn. */
   function showSheetAsks() {
+    showSteps();
     const now = new Date();
     const back = document.getElementById('edit-continue');
     const channels = editingId ? continueChannels(actions, editingId) : [];
