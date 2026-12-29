@@ -195,6 +195,9 @@
     .ask-continue { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .ask-continue button { min-height: 44px; padding: 6px 14px; }
     .ask-continue button:disabled { opacity: 0.4; cursor: default; }
+    #edit-steps { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin-bottom: 10px; line-height: 1.35; }
+    #edit-steps dt { font: 12px/1.8 var(--mono); color: var(--text-secondary); }
+    #edit-steps dd { overflow-wrap: anywhere; }
     .ask-line { margin-top: 10px; padding: 6px 10px; border-left: 2px solid var(--border-medium); background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
     .ask-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
     .ask-words.is-full { display: block; white-space: pre-wrap; }
@@ -947,6 +950,7 @@
     </div>
     <div class="field" id="edit-ask-field">
       <label for="edit-ask">Do it now</label>
+      <dl id="edit-steps" hidden></dl>
       <textarea id="edit-ask" maxlength="1500" rows="2" placeholder="What should be done with this?"></textarea>
       <div class="ask-send"><span id="edit-ask-note"></span><button type="button" class="header-btn primary" id="edit-ask-send" disabled>Send to Discord</button></div>
       <div class="ask-continue" id="edit-continue" hidden></div>
@@ -1530,12 +1534,12 @@
   const DEMO_TASKS = [
     { id: 'demo-0', who: 'prep', topic: 'People / Write', title: 'Follow up with design review', priority: 1, due_date: localDateStr(-2), status: 'open' },
     { id: 'demo-00', who: 'me', topic: 'Home / Paperwork', title: 'Submit expense report', priority: 2, due_date: localDateStr(-1), status: 'open' },
-    { id: 'demo-1', who: 'me', topic: 'Work / Plan', title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-1', who: 'me', topic: 'Work / Plan', ai_step: null, title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
     { id: 'demo-2', who: 'ai', topic: 'Work / Build', title: 'Write experiment log', priority: 1, due_date: localDateStr(0), status: 'open' },
     { id: 'demo-3', who: 'ai', topic: 'Work / Build', title: 'Ship kanban PWA', priority: 1, due_date: localDateStr(0), status: 'open' },
     { id: 'demo-4', who: 'prep', topic: 'Work / Plan', title: 'Update strategies doc', priority: 2, due_date: localDateStr(1), status: 'open' },
     { id: 'demo-5', who: 'me', topic: 'People / Meet', title: 'Call with advisor', priority: 0, due_date: localDateStr(1), status: 'open' },
-    { id: 'demo-6', who: 'prep', topic: 'People / Write', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
+    { id: 'demo-6', who: 'prep', topic: 'People / Write', ai_step: 'Write a first version from this month\'s numbers', your_step: 'Read it, change the tone and send it', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
     { id: 'demo-7', title: 'Review product metrics', priority: 3, due_date: localDateStr(3), status: 'open' },
   ];
 
@@ -1653,6 +1657,12 @@
 
   function whoOf(task) {
     return WHO[task.who] ? task.who : '';
+  }
+
+  /** What an agent does first on this card, and what is left for him. */
+  function stepsOf(task) {
+    if (!task?.ai_step || task.who === 'me') return [];
+    return [['AI first', task.ai_step], ['Then you', task.your_step]].filter(([, text]) => text);
   }
 
   /** He drops between the cards he sees. This is that place in the whole column, hidden cards included. */
@@ -3064,6 +3074,7 @@
     // A new level or a new day starts the card at its P level.
     if ('priority' in updates || 'due_date' in updates) updates.sort_order = null;
     Object.assign(task, updates);
+    if ('who' in updates || 'title' in updates) task.ai_step = null; // the database does the same: they no longer fit
     buildBoard();
     if (Object.keys(updates).length === 0) return;
     await inOrder(() => patchTask(task.id, updates));
@@ -3140,7 +3151,14 @@
   }
 
   /** Where Continue can go, and a prompt that failed. All the others are in the yarn. */
+  function showSteps() {
+    const box = document.getElementById('edit-steps');
+    box.innerHTML = stepsOf(tasks.find(t => t.id === editingId)).map(([who, text]) => `<dt>${who}</dt><dd>${escHtml(text)}</dd>`).join('');
+    box.hidden = !box.innerHTML;
+  }
+
   function showSheetAsks() {
+    showSteps();
     const now = new Date();
     const back = document.getElementById('edit-continue');
     const channels = editingId ? continueChannels(actions, editingId) : [];
