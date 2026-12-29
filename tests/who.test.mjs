@@ -30,6 +30,18 @@ describe("the filter", () => {
   it("opens on everything: a filter from yesterday would hide work", () => { assert.doesNotMatch(html, /localStorage\.setItem\([^)]*who/i); });
 });
 
+describe("behind one icon", () => {
+  const fn = (head) => { const i = html.indexOf(head); assert.ok(i > 0, head); return html.slice(i, html.indexOf("\n  }", i)); };
+  it("is one button in the top bar, and the three choices start closed", () => {
+    assert.match(html, /<div class="header-actions">[\s\S]*id="who-btn"[^>]*aria-expanded="false"[\s\S]*id="bell-btn"/);
+    assert.match(html, /id="who-bar"[^>]*hidden/);
+  });
+  it("wears the colour of the filter that is on, so hidden cards are no surprise", () => {
+    assert.match(fn("function drawWhoBar("), /btn\.dataset\.who = whoFilter \?\? ''/);
+  });
+  it("closes when he leaves the Kanban, not when the board reloads by itself", () => { assert.match(fn("function markView("), /if \(btn\.hidden\) openWho\(false\)/); });
+});
+
 describe("the colour", () => {
   it("each kind has its own, and an unsorted card has none", () => {
     assert.deepEqual(Object.keys(WHO), ["me", "prep", "ai"]);
