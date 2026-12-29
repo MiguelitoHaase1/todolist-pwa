@@ -61,7 +61,8 @@ describe("the page", () => {
     const fn = (head) => { const i = html.indexOf(head); assert.ok(i > 0, head); return html.slice(i, html.indexOf("\n  }", i)); };
     assert.match(fn("function dropMark("), /map-news/);
     assert.match(html, /'topic' in updates\) changes\.push/);
-    assert.match(fn("getElementById('map-btn').addEventListener"), /add-title.*return/);
+    assert.match(fn("getElementById('map-btn').addEventListener"), /blockedByNewTask\(\)\) return/);
+    assert.match(fn("function halfTyped("), /add-title/);
   });
   it("shows a title as text, never as markup", () => { assert.match(js, /esc\(c\.title\)/); });
 });

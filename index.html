@@ -38,6 +38,9 @@
       --p2: #86681A;
       --p3: #5D687B;
       --p4: #6C668C;
+      --who-me: #1B2840;          /* who does it (fe10ca3e): him, */
+      --who-prep: #2F74AD;        /* an agent first and then him, */
+      --who-ai: #8A4FA3;          /* an agent alone */
       --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
       --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
       --col-width: min(300px, 85vw);
@@ -414,6 +417,17 @@
     /* Snooze (☾) greys a card in place until 05:00; next (★) marks the one card to do now. */
     .snooze-btn, .next-btn { width: 26px; height: 26px; font-size: 15px; }
     .snooze-btn[aria-pressed="true"], .next-btn[aria-pressed="true"] { color: var(--text); background: var(--marker); }
+    /* Who does it: a strip inside the edge, so it sits beside the yellow of the next card. */
+    [data-who="me"] { --who: var(--who-me); }
+    [data-who="prep"] { --who: var(--who-prep); }
+    [data-who="ai"] { --who: var(--who-ai); }
+    .task-card:not([data-who=""]) { background: linear-gradient(var(--who), var(--who)) left / 6px 100% no-repeat var(--surface); padding-left: 18px; }
+    #who-bar { display: flex; flex: none; gap: 8px; padding: 10px 20px; overflow-x: auto; scrollbar-width: none; }
+    #who-bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 13px/1 var(--mono); white-space: nowrap; cursor: pointer; }
+    #who-bar button::before { content: ""; width: 10px; height: 10px; background: var(--who); }
+    @media (max-width: 700px) { #who-bar { gap: 6px; padding: 10px 16px; } #who-bar button { padding: 0 7px; gap: 5px; font-size: 12px; } }
+    #who-bar button[aria-pressed="true"] { background: var(--who); border-color: var(--who); color: var(--surface); }
+    #who-bar button[aria-pressed="true"]::before { background: var(--surface); }
     .task-card.is-snoozed { opacity: 0.45; }
     .task-card.is-next {
       border-color: var(--text);
@@ -883,6 +897,9 @@
   <button class="header-btn primary sign-in-btn" data-sign-in>Sign in with Google</button>
 </div>
 
+<!-- Who does it: the colours' key, and a tap shows one kind (fe10ca3e) -->
+<div id="who-bar" role="group" aria-label="Who does it" hidden></div>
+
 <div id="board"></div>
 
 <!-- Today: the plan and the recap, drawn by day.js (17d9b101) -->
@@ -965,6 +982,15 @@
     <div class="field" id="edit-topic-field">
       <label for="edit-topic">Place on the map</label>
       <select id="edit-topic"></select>
+    </div>
+    <div class="field" id="edit-who-field">
+      <label for="edit-who">Who does it</label>
+      <select id="edit-who">
+        <option value="">Let it sort itself</option>
+        <option value="me">Only you</option>
+        <option value="prep">AI prepares, you finish</option>
+        <option value="ai">AI does all of it</option>
+      </select>
     </div>
     <div class="modal-actions">
       <button class="btn-cancel" id="edit-cancel">Cancel</button>
@@ -1502,14 +1528,14 @@
 
   // ── Demo data ───────────────────────────────────────────────────────────
   const DEMO_TASKS = [
-    { id: 'demo-0', topic: 'People / Write', title: 'Follow up with design review', priority: 1, due_date: localDateStr(-2), status: 'open' },
-    { id: 'demo-00', topic: 'Home / Paperwork', title: 'Submit expense report', priority: 2, due_date: localDateStr(-1), status: 'open' },
-    { id: 'demo-1', topic: 'Work / Plan', title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
-    { id: 'demo-2', topic: 'Work / Build', title: 'Write experiment log', priority: 1, due_date: localDateStr(0), status: 'open' },
-    { id: 'demo-3', topic: 'Work / Build', title: 'Ship kanban PWA', priority: 1, due_date: localDateStr(0), status: 'open' },
-    { id: 'demo-4', topic: 'Work / Plan', title: 'Update strategies doc', priority: 2, due_date: localDateStr(1), status: 'open' },
-    { id: 'demo-5', topic: 'People / Meet', title: 'Call with advisor', priority: 0, due_date: localDateStr(1), status: 'open' },
-    { id: 'demo-6', topic: 'People / Write', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
+    { id: 'demo-0', who: 'prep', topic: 'People / Write', title: 'Follow up with design review', priority: 1, due_date: localDateStr(-2), status: 'open' },
+    { id: 'demo-00', who: 'me', topic: 'Home / Paperwork', title: 'Submit expense report', priority: 2, due_date: localDateStr(-1), status: 'open' },
+    { id: 'demo-1', who: 'me', topic: 'Work / Plan', title: 'Review Q2 roadmap', priority: 0, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-2', who: 'ai', topic: 'Work / Build', title: 'Write experiment log', priority: 1, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-3', who: 'ai', topic: 'Work / Build', title: 'Ship kanban PWA', priority: 1, due_date: localDateStr(0), status: 'open' },
+    { id: 'demo-4', who: 'prep', topic: 'Work / Plan', title: 'Update strategies doc', priority: 2, due_date: localDateStr(1), status: 'open' },
+    { id: 'demo-5', who: 'me', topic: 'People / Meet', title: 'Call with advisor', priority: 0, due_date: localDateStr(1), status: 'open' },
+    { id: 'demo-6', who: 'prep', topic: 'People / Write', title: 'Draft investor update', priority: 2, due_date: localDateStr(2), status: 'open' },
     { id: 'demo-7', title: 'Review product metrics', priority: 3, due_date: localDateStr(3), status: 'open' },
   ];
 
@@ -1529,6 +1555,7 @@
   let finished = [];
   // The Kanban has two looks: columns by day, or branches by topic (map.js). It opens the way he left it.
   let asMap = localStorage.getItem('board-view') === 'map';
+  let whoFilter = null; // 'me', 'prep' or 'ai'. Never kept: yesterday's filter would hide work today.
   // Agenda ('plan') and Recap are the Day view (day.js). /day is the agenda: the brew and the widget link there.
   const MODES = ['board', 'plan', 'recap']; // as in the bar: Kanban is the main view
   const PATHS = { plan: '/day', recap: '/recap', board: '/' };
@@ -1612,6 +1639,31 @@
   }
   // --- end card state ---
 
+  // --- who does it ---
+  const WHO = { me: 'You', prep: 'AI prepares', ai: 'AI does it' };
+
+  /** One kind of card. One that isn't sorted yet (about a minute) always shows, or a new card would vanish. */
+  function onlyWho(list, who) {
+    return who ? list.filter(t => t.who === who || !WHO[t.who]) : list;
+  }
+
+  function whoCounts(list) {
+    return Object.fromEntries(Object.keys(WHO).map(k => [k, list.filter(t => t.who === k).length]));
+  }
+
+  function whoOf(task) {
+    return WHO[task.who] ? task.who : '';
+  }
+
+  /** He drops between the cards he sees. This is that place in the whole column, hidden cards included. */
+  function columnIndex(column, shownIds, id, index) {
+    const rest = column.map(t => t.id).filter(x => x !== id);
+    const others = shownIds.filter(x => x !== id);
+    if (index === shownIds.indexOf(id)) return column.findIndex(t => t.id === id); // put back where it was
+    return index < others.length ? rest.indexOf(others[index]) : rest.indexOf(others.at(-1)) + 1;
+  }
+  // --- end who does it ---
+
   // --- card order ---
   /**
    * One column's cards in display order (hypothesis 93a3635f). Cards Michael
@@ -1686,10 +1738,11 @@
     const board = document.getElementById('board');
     const { scrollLeft, scrollTop } = board; // emptying the board would reset them
     board.classList.toggle('is-map', asMap);
+    drawWhoBar();
     if (asMap) {
       TaskMap.show(board, {
-        tasks, done: finished, tomorrow: localDateStr(1), undated: undatedCount, esc: escHtml, day: d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-        state: t => cardStateClass(t, new Date()), news: id => cardMarks.has(id), open: id => openEditModal(id),
+        tasks: onlyWho(tasks, whoFilter), done: finished, tomorrow: localDateStr(1), undated: undatedCount, esc: escHtml, day: d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+        state: t => cardStateClass(t, new Date()), who: whoOf, news: id => cardMarks.has(id), open: id => openEditModal(id),
       });
       board.scrollTop = scrollTop;
       return;
@@ -1700,7 +1753,7 @@
     const colDefs = buildColumnDefs();
 
     for (const def of colDefs) {
-      const colTasks = orderColumn(tasks.filter(t => t.due_date && def.match(t.due_date)));
+      const colTasks = onlyWho(columnTasks(def), whoFilter);
 
       // Hide past column when empty — no need for an empty overdue lane
       if (def.isPast && colTasks.length === 0) continue;
@@ -1718,7 +1771,7 @@
         </div>
         <div class="col-tasks" data-date="${def.addDate}" data-col="${def.id}">
           ${colTasks.length === 0
-            ? '<div class="empty-state">No tasks</div>'
+            ? `<div class="empty-state">${whoFilter ? 'None of these' : 'No tasks'}</div>`
             : colTasks.map(taskCard).join('')}
         </div>
         ${def.isPast ? '' : `
@@ -1759,11 +1812,51 @@
     for (const col of board.children) col.scrollTop = dayScroll[col.dataset.day] ?? 0;
   }
 
+  /** A whole day in order, also what the filter hides. */
+  function columnTasks(def) {
+    return orderColumn(tasks.filter(t => t.due_date && def.match(t.due_date)));
+  }
+
+  /** A redraw would wipe a new task he is halfway through typing. */
+  function halfTyped() {
+    return [...document.querySelectorAll('.add-task-form.open .add-title')].some(i => i.value.trim());
+  }
+  function blockedByNewTask() {
+    if (!halfTyped()) return false;
+    toast('Add or cancel your new task first');
+    return true;
+  }
+
+  function drawWhoBar() {
+    const bar = document.getElementById('who-bar'), counts = whoCounts(tasks);
+    if (!bar.children.length) {
+      bar.innerHTML = Object.keys(WHO).map(k => `<button type="button" data-who="${k}"></button>`).join('');
+    }
+    for (const b of bar.children) { // the buttons stay, or a redraw would take the focus off them
+      b.textContent = `${WHO[b.dataset.who]} ${counts[b.dataset.who]}`;
+      b.setAttribute('aria-pressed', b.dataset.who === whoFilter);
+    }
+  }
+  document.getElementById('who-bar').addEventListener('click', e => {
+    const who = e.target.closest('button')?.dataset.who;
+    if (!who) return;
+    if (blockedByNewTask()) return;
+    const board = document.getElementById('board'), days = () => [...board.querySelectorAll('.column')];
+    const left = c => c.offsetLeft - board.offsetLeft - 20;
+    const day = days().findLast(c => left(c) <= board.scrollLeft + 40)?.dataset.day;
+    whoFilter = whoFilter === who ? null : who;
+    buildBoard();
+    // The day he was looking at, or the first one that has some: never an empty screen on a phone.
+    const has = days().filter(c => c.querySelector('.task-card'));
+    const show = has.find(c => c.dataset.day === day) ?? has[0];
+    if (show) board.scrollLeft = left(show);
+  });
+
   function taskCard(task) {
     const p = task.priority ?? 3;
     const hasDesc = task.description ? '<span class="desc-indicator" title="Has description">✎</span>' : '';
     return `
-      <div class="task-card${cardStateClass(task, new Date())}" draggable="${!TOUCH_ONLY}" data-id="${task.id}">
+      <div class="task-card${cardStateClass(task, new Date())}" data-who="${whoOf(task)}" draggable="${!TOUCH_ONLY}" data-id="${task.id}">
         ${cardMarks.has(task.id) ? '<span class="agent-mark" role="img" aria-label="New from an agent" title="New from an agent"></span>' : ''}
         <button class="action-btn drop-x" title="Drop" data-id="${task.id}">✕</button>
         <div class="task-title">${escHtml(task.title)} ${hasDesc}${clipBadge(attachmentCounts[task.id])}${Sketch.mark(task.id)}</div>
@@ -1814,17 +1907,18 @@
   }
 
   async function reorderWithin(zone, taskId, index) {
-    const ordered = [...zone.querySelectorAll('.task-card')]
-      .map(c => tasks.find(t => t.id === c.dataset.id))
-      .filter(Boolean);
-    await saveOrder(reorderPatch(ordered, taskId, index).patches, 'Reorder failed — reloading');
+    const shown = [...zone.querySelectorAll('.task-card')].map(c => c.dataset.id);
+    const ordered = columnTasks(buildColumnDefs().find(d => d.id === zone.dataset.col));
+    const at = columnIndex(ordered, shown, taskId, index);
+    if (ordered[at]?.id === taskId) return; // nothing moved, so nothing to pin
+    await saveOrder(reorderPatch(ordered, taskId, at).patches, 'Reorder failed — reloading');
   }
 
   /** Pin a card that just landed, if its column is hand-ordered. */
   function pinLanding(task) {
     const def = buildColumnDefs().find(d => task.due_date && d.match(task.due_date));
     if (!def) return;
-    const ordered = orderColumn(tasks.filter(t => t.due_date && def.match(t.due_date)));
+    const ordered = columnTasks(def);
     return saveOrder(landingPatches(ordered, task.id), 'Saving order failed — reloading');
   }
 
@@ -2367,7 +2461,7 @@
   // ── Edit Modal ──────────────────────────────────────────────────────────
   let sheetTask = null;   // the task the sheet opened with, kept even if it leaves the board
   let sheetOpened = null; // what the fields held before he touched them
-  const SHEET_FIELDS = { title: 'edit-title', description: 'edit-description', priority: 'edit-priority', due_date: 'edit-date', topic: 'edit-topic' };
+  const SHEET_FIELDS = { title: 'edit-title', description: 'edit-description', priority: 'edit-priority', due_date: 'edit-date', topic: 'edit-topic', who: 'edit-who' };
 
   // --- open sheet helpers ---
   /** A task the way the form fields hold it. */
@@ -2378,6 +2472,7 @@
       priority: String(task.priority ?? 3),
       due_date: task.due_date ?? '',
       topic: task.topic ?? '',
+      who: task.who ?? '',
     };
   }
 
@@ -2399,6 +2494,7 @@
     if (form.priority !== opened.priority) edits.priority = parseInt(form.priority, 10);
     if (form.due_date && form.due_date !== opened.due_date) edits.due_date = form.due_date;
     if (form.topic !== opened.topic) edits.topic = form.topic || null; // empty: the sorter picks again
+    if (form.who !== opened.who) Object.assign(edits, { who: form.who || null, who_fixed: form.who !== '' }); // the sorter learns from his picks
     return edits;
   }
   // --- end open sheet helpers ---
@@ -2707,7 +2803,7 @@
     document.querySelector('#edit-modal h2').textContent = creating ? 'New task' : 'Edit Task';
     document.getElementById('edit-save').textContent = creating ? 'Add' : 'Save';
     document.getElementById('edit-drop').style.display = creating ? 'none' : '';
-    document.getElementById('edit-topic-field').hidden = creating; // a new card gets its place by itself
+    for (const f of ['topic', 'who']) document.getElementById(`edit-${f}-field`).hidden = creating; // a new card gets these by itself
     document.getElementById('edit-ask-field').hidden = creating; // it isn't on the board yet
   }
 
@@ -2954,6 +3050,7 @@
       if ('priority' in updates) changes.push(`priority → P${updates.priority}`);
       if (updates.due_date) changes.push(`date → ${friendlyDate(updates.due_date)}`);
       if ('topic' in updates) changes.push(updates.topic ? `place → ${escHtml(updates.topic)}` : 'place on the map');
+      if ('who' in updates) changes.push(updates.who ? `who → ${WHO[updates.who]}` : 'who does it');
       toast(`<span class="toast-action">Saved</span> ${changes.join(', ')}.${unsent}<br><span class="toast-task">${truncate(task.title)}</span>`);
       try { await saved; } catch { toast('Save failed'); }
     } else if (unsent) toast(unsent);
@@ -3444,6 +3541,8 @@
   }
 
   function scrollToCard(taskId) {
+    const task = tasks.find(t => t.id === taskId);
+    if (task && !onlyWho([task], whoFilter).length && !halfTyped()) { whoFilter = null; buildBoard(); } // the filter hid it
     document.querySelector(`:is(.task-card, .map-card)[data-id="${taskId}"]`)?.scrollIntoView({ block: 'center', inline: 'start' });
   }
 
@@ -3558,7 +3657,7 @@
     return sbRpc('agent_decide', { p_id: id, p_decision: decision, p_feedback: feedback });
   }
 
-  const FIELD_WORDS = { due_date: 'date', priority: 'priority', title: 'title', description: 'description', topic: 'place on the map', notes: 'note', status: 'status', task_type: 'type' };
+  const FIELD_WORDS = { due_date: 'date', priority: 'priority', title: 'title', description: 'description', topic: 'place on the map', who: 'who does it', notes: 'note', status: 'status', task_type: 'type' };
 
   /** Agents' rows show in the inbox and in a card's sheet. He can have moved on to the other one. */
   function renderActions() {
@@ -3706,6 +3805,7 @@
   function markView() {
     const btn = document.getElementById('map-btn');
     btn.hidden = dayOpen || document.getElementById('modes').hidden;
+    document.getElementById('who-bar').hidden = btn.hidden;
     const label = asMap ? 'Show the days' : 'Show the topics';
     btn.title = label;
     btn.setAttribute('aria-label', label);
@@ -3714,7 +3814,7 @@
       : 'M3 9.5h5v5H3zM8 12h9M8 12c5 0 4-7 9-7M8 12c5 0 4 7 9 7M17 3.5h4v3h-4zM17 10.5h4v3h-4zM17 17.5h4v3h-4z'}"/></svg>`;
   }
   document.getElementById('map-btn').addEventListener('click', () => {
-    if ([...document.querySelectorAll('.add-task-form.open .add-title')].some(i => i.value.trim())) { toast('Add or cancel your new task first'); return; }
+    if (blockedByNewTask()) return;
     asMap = !asMap;
     localStorage.setItem('board-view', asMap ? 'map' : 'days');
     markView();
