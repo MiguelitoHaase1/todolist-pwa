@@ -13,7 +13,10 @@ const log = [
 ];
 
 describe("when it was last updated", () => {
-  it("before 14:00 it says when the first one comes", () => assert.match(recapStamp({}, at(10)), /14:00/));
+  it("before 14:00 it says when the first one comes", () => {
+    assert.match(recapStamp({}, at(10)), /first update comes at 14:00/);
+    assert.match(recapStamp({ recap_at: at(10).toISOString() }, at(11)), /Updated 10:00\. The next one comes at 14:00/);
+  });
   it("says the time of the last look, also after a quiet hour", () => assert.match(recapStamp({ recap_log: log, recap_at: at(16).toISOString() }, at(16, 20)), /Updated 16:00/));
   it("says so when an update didn't come", () => {
     assert.match(recapStamp({ recap_log: log, recap_at: at(15).toISOString() }, at(17, 30)), /15:00.*didn’t come/);
@@ -36,7 +39,8 @@ describe("the copied day", () => {
   });
   it("opens with what the chat should do, and names what was missing", () => {
     assert.match(text.split("\n\n")[0], /I'm ready/);
-    assert.match(text, /could not be read.*mail/i);
+    assert.doesNotMatch(text, /could not be read/); // the 15:00 update caught up on the mail
+    assert.match(dayContext({ today: "2026-12-30", day: { recap_log: log.slice(0, 1) }, done: [], open: [], note: "", tomorrow: "" }), /could not be read.*mail/i);
   });
   it("leaves out what is empty", () => {
     assert.doesNotMatch(text, /tomorrow/i);
