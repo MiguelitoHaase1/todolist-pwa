@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const js = readFileSync(new URL("../day.js", import.meta.url), "utf-8");
 const block = js.slice(js.indexOf("// --- day rules ---"), js.indexOf("// --- end day rules ---"));
-const { recapStamp, dayContext } = new Function(`${block}; return { recapStamp, dayContext };`)();
+const { recapStamp, dayContext, noteToSave } = new Function(`${block}; return { recapStamp, dayContext, noteToSave };`)();
 const at = (h, m = 0) => new Date(2026, 11, 30, h, m);
 const log = [
   { from: at(0).toISOString(), at: at(14).toISOString(), headline: "Two buttons went live", points: ["The map button works.", "Bo said yes."], missing: ["mail"] },
@@ -68,5 +68,14 @@ it("the button is on the Recap page, and copying works on an iPhone", () => {
 
 it("a page that was open shows what Claude saved meanwhile, but keeps what he is writing", () => {
   assert.match(js, /el\.value !== el\.defaultValue \? el\.value : undefined/);
-  assert.match(js.slice(js.indexOf("async function saveRecap"), js.indexOf("function onTap")), /defaultValue = /);
+});
+
+describe("Save on a page that was open while Claude saved the talk", () => {
+  it("a box he didn't touch is not sent, so it can't wipe anything", () => assert.equal(noteToSave("", "", "Claude's recap"), null));
+  it("what he typed is sent when nothing changed meanwhile", () => {
+    assert.deepEqual(noteToSave("", " Good day ", null), { text: "Good day", clash: false });
+    assert.deepEqual(noteToSave("Old", "", "Old"), { text: null, clash: false }); // he emptied it himself
+  });
+  it("when both wrote, he gets both and decides", () => assert.deepEqual(noteToSave("", "My draft", "Claude's recap"), { text: "Claude's recap\n\nMy draft", clash: true }));
+  it("the same words twice are no clash", () => assert.deepEqual(noteToSave("", "Same", "Same"), { text: "Same", clash: false }));
 });
