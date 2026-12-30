@@ -42,8 +42,13 @@ describe("the copied day", () => {
     for (const part of [/voice mode/, /only "I'm ready"/, /One question at a time/, /went well/, /grateful/, /learned/, /tomorrow/]) assert.match(guide, part);
     assert.ok(text.indexOf("THE DAY") < text.indexOf("MOST IMPORTANT TODAY"));
   });
-  it("ends the talk with two texts named as the boxes on the page, short enough for them", () => {
-    for (const box of ["How was today?", "What matters most tomorrow?"]) { assert.ok(text.includes(`"${box}"`), box); assert.ok(js.includes(`>${box}</label>`), box); }
+  it("saves the talk by itself when he says so, on the right day, else gives him one text", () => {
+    const guide = text.slice(0, text.indexOf("THE DAY"));
+    assert.match(guide, /"wrap up"/);
+    assert.match(guide, /day_recap_save/);
+    assert.match(guide, /date 2026-12-30/); // a talk past midnight is still about this day
+    assert.match(guide, /one text/);
+    assert.ok(js.includes(">How was today?</label>") && guide.includes('"How was today?"'));
   });
   it("names what was missing", () => {
     assert.doesNotMatch(text, /could not be read/); // the 15:00 update caught up on the mail
@@ -59,4 +64,9 @@ it("the button is on the Recap page, and copying works on an iPhone", () => {
   const recap = js.slice(js.indexOf("function recapHtml"), js.indexOf("const FIELDS"));
   assert.match(recap, /data-copy-day[^>]*>Copy context/);
   assert.match(js, /navigator\.clipboard\.writeText/);
+});
+
+it("a page that was open shows what Claude saved meanwhile, but keeps what he is writing", () => {
+  assert.match(js, /el\.value !== el\.defaultValue \? el\.value : undefined/);
+  assert.match(js.slice(js.indexOf("async function saveRecap"), js.indexOf("function onTap")), /defaultValue = /);
 });
