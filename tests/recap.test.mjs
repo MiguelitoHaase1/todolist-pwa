@@ -1,0 +1,51 @@
+/** The recap that grows every hour from 14:00, and the button that copies the whole day (b20c49a9). */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const js = readFileSync(new URL("../day.js", import.meta.url), "utf-8");
+const block = js.slice(js.indexOf("// --- day rules ---"), js.indexOf("// --- end day rules ---"));
+const { recapStamp, dayContext } = new Function(`${block}; return { recapStamp, dayContext };`)();
+const at = (h, m = 0) => new Date(2026, 11, 30, h, m);
+const log = [
+  { from: at(0).toISOString(), at: at(14).toISOString(), headline: "Two buttons went live", points: ["The map button works.", "Bo said yes."], missing: ["mail"] },
+  { from: at(14).toISOString(), at: at(15).toISOString(), headline: "The plan moved", points: ["You moved the call."], missing: [] },
+];
+
+describe("when it was last updated", () => {
+  it("before 14:00 it says when the first one comes", () => assert.match(recapStamp({}, at(10)), /14:00/));
+  it("says the time of the last look, also after a quiet hour", () => assert.match(recapStamp({ recap_log: log, recap_at: at(16).toISOString() }, at(16, 20)), /Updated 16:00/));
+  it("says so when an update didn't come", () => {
+    assert.match(recapStamp({ recap_log: log, recap_at: at(15).toISOString() }, at(17, 30)), /15:00.*didn’t come/);
+    assert.match(recapStamp({}, at(15, 30)), /didn’t come/);
+  });
+  it("gives a running update a few minutes, and is at rest after 23:00", () => {
+    assert.doesNotMatch(recapStamp({ recap_at: at(15).toISOString() }, at(16, 4)), /didn’t come/);
+    assert.doesNotMatch(recapStamp({ recap_at: at(23).toISOString() }, at(23, 50)), /didn’t come/);
+  });
+});
+
+describe("the copied day", () => {
+  const text = dayContext({
+    today: "2026-12-30", day: { recap_log: log, recap_at: at(15).toISOString(), brief: { goal: "Get the money overview done" }, events: [{ start: "09:00", end: "09:20", title: "Meditate" }] },
+    done: [{ title: "Buy milk", notes: "Oat this time" }], open: [{ title: "Call Bo" }], note: "Good day", tomorrow: "",
+  });
+  it("has every part, oldest update first", () => {
+    for (const part of ["Wednesday 30 December 2026", "Get the money overview done", "09:00 to 09:20 Meditate", "Buy milk (Oat this time)", "Call Bo", "Until 14:00: Two buttons went live", "- Bo said yes.", "14:00 to 15:00: The plan moved", "Good day"]) assert.ok(text.includes(part), part);
+    assert.ok(text.indexOf("Until 14:00") < text.indexOf("14:00 to 15:00"));
+  });
+  it("opens with what the chat should do, and names what was missing", () => {
+    assert.match(text.split("\n\n")[0], /I'm ready/);
+    assert.match(text, /could not be read.*mail/i);
+  });
+  it("leaves out what is empty", () => {
+    assert.doesNotMatch(text, /tomorrow/i);
+    assert.doesNotMatch(dayContext({ today: "2026-12-30", day: {}, done: [], open: [], note: "", tomorrow: "" }), /undefined|null|DONE/);
+  });
+});
+
+it("the button is on the Recap page, and copying works on an iPhone", () => {
+  const recap = js.slice(js.indexOf("function recapHtml"), js.indexOf("const FIELDS"));
+  assert.match(recap, /data-copy-day[^>]*>Copy context/);
+  assert.match(js, /navigator\.clipboard\.writeText/);
+});
