@@ -130,6 +130,14 @@ HOW I'D LIKE US TO TALK
     ].filter(Boolean).join('\n\n');
   }
 
+  /** One box on Save: null = he didn't touch it. A clash: it was saved elsewhere since the page showed it, so he gets both texts. */
+  function noteToSave(shown, typed, stored) {
+    if (typed === shown) return null;
+    const mine = typed.trim(), theirs = (stored ?? '').trim();
+    if (!theirs || theirs === shown.trim() || theirs === mine) return { text: mine || null, clash: false };
+    return { text: mine ? `${theirs}\n\n${mine}` : theirs, clash: true };
+  }
+
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   // --- end day rules ---
 
@@ -436,11 +444,22 @@ HOW I'D LIKE US TO TALK
   }
 
   async function saveRecap() {
-    const texts = { recap_note: note('day-recap'), tomorrow_note: note('day-tomorrow') };
-    await upsert('brew_days', 'date', { date: state.today, ...texts });
-    Object.assign(state.day, texts);
-    for (const id of ['day-recap', 'day-tomorrow']) { const el = document.getElementById(id); if (el) el.defaultValue = el.value; } // no longer unsaved
-    app.toast('Saved. The next plan reads it.');
+    const boxes = [['day-recap', 'recap_note'], ['day-tomorrow', 'tomorrow_note']].map(([id, column]) => { const el = document.getElementById(id); return { id, column, shown: el.defaultValue, typed: el.value }; });
+    const [stored] = await rows(`brew_days?select=recap_note,tomorrow_note&date=eq.${state.today}`);
+    const changed = boxes.map(box => ({ ...box, ...noteToSave(box.shown, box.typed, stored?.[box.column]) })).filter(box => 'text' in box);
+    const clash = changed.some(box => box.clash);
+    if (changed.length && !clash) await upsert('brew_days', 'date', { date: state.today, ...Object.fromEntries(changed.map(box => [box.column, box.text])) });
+    Object.assign(state.day, stored, clash ? null : Object.fromEntries(changed.map(box => [box.column, box.text])));
+    // What he typed while this was on its way stays, and counts as not saved.
+    for (const { id, column, typed } of boxes) {
+      const el = document.getElementById(id), box = changed.find(c => c.id === id);
+      if (!el) continue;
+      const added = el.value !== typed;
+      if (clash && box?.clash && !added) { el.defaultValue = state.day[column] ?? ''; el.value = box.text; }
+      else if (!clash && !added) { el.defaultValue = state.day[column] ?? ''; el.value = el.defaultValue; }
+      else if (!clash) el.defaultValue = typed;
+    }
+    app.toast(clash ? 'Something was saved here meanwhile. Both texts are in the box now. Tap Save again.' : 'Saved. The next plan reads it.');
   }
 
   function onTap(e) {
