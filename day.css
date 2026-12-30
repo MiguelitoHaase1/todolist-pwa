@@ -50,6 +50,13 @@
 .day-lesson .day-title { font-size: 17px; }
 .day-list { list-style: none; }
 .day-list li { padding: 10px 0; border-top: 1px solid var(--border); font-size: 17px; line-height: 1.35; }
+/* The recap, one update per hour. */
+.day-log { list-style: none; margin-top: 20px; }
+.day-log > li { padding: 14px 0; border-top: 1px solid var(--border); }
+.day-log .day-title { font-weight: 500; margin-top: 2px; }
+.day-log ul { margin: 8px 0 0; padding-left: 18px; }
+.day-log ul li { font-size: 16px; line-height: 1.45; margin-top: 6px; overflow-wrap: anywhere; }
+.day-log ul + .day-tag { margin-top: 8px; }
 .day-in label { display: block; font-size: 17px; margin: 24px 0 8px; }
 .day-in textarea { width: 100%; min-height: 96px; padding: 12px; font: 17px/1.4 var(--serif); color: var(--text); background: var(--surface); border: 1px solid var(--border-medium); resize: vertical; }
 

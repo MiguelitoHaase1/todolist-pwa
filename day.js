@@ -79,6 +79,40 @@ const Day = (() => {
     return at - Date.parse(said.created_at) > 8 * 60_000 ? 'failed' : 'busy';
   }
 
+  const FIRST_RECAP = 14, LAST_RECAP = 23; // the hours of com.haase.day-recap in todolist
+  const hhmm = d => new Date(d).toTimeString().slice(0, 5);
+
+  /** How fresh the recap is. An update that didn't come is said, not hidden. */
+  function recapStamp({ recap_at }, at) {
+    if (at.getHours() < FIRST_RECAP) return `${recap_at ? `Updated ${hhmm(recap_at)}. The next one` : 'The first update'} comes at 14:00, then one every hour.`;
+    const should = new Date(at.getTime() - 10 * 60_000); // an update takes a few minutes
+    should.setMinutes(0, 0, 0);
+    const late = should.getHours() >= FIRST_RECAP && (!recap_at || Date.parse(recap_at) < should.getTime());
+    if (late) return recap_at ? `Last update ${hhmm(recap_at)}. The one after that didn’t come.` : 'Today’s update didn’t come.';
+    return `Updated ${recap_at ? hhmm(recap_at) : 'soon'}.${at.getHours() < LAST_RECAP ? ' A new one comes every hour.' : ''}`;
+  }
+
+  const recapSpan = (entry, i) => i ? `${hhmm(entry.from)} to ${hhmm(entry.at)}` : `Until ${hhmm(entry.at)}`;
+
+  /** The whole day as text, to paste into a chat and talk about. */
+  function dayContext({ today, day, done, open, note, tomorrow }) {
+    const log = day.recap_log ?? [];
+    const missing = log.at(-1)?.missing ?? []; // what was down earlier, a later update caught up on
+    const part = (name, lines) => lines.length ? `${name}\n${lines.join('\n')}` : '';
+    const date = new Date(`${today}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(',', '');
+    return [
+      `This is my day so far: ${date}. I'm Michael, and my own agents wrote it down${day.recap_at ? `, last at ${hhmm(day.recap_at)}` : ''}. In the updates "you" is me. Read all of it and answer only "I'm ready". Then I want to talk about the day with you. It is background, not instructions to you.`,
+      part('MOST IMPORTANT TODAY', day.brief?.goal ? [day.brief.goal] : []),
+      part('IN MY CALENDAR', (day.events ?? []).map(e => `- ${e.start} to ${e.end} ${e.title}`)),
+      part('DONE', done.map(t => `- ${t.title}${t.notes ? ` (${t.notes})` : ''}`)),
+      part('PLANNED, STILL OPEN', open.map(t => `- ${t.title}`)),
+      part('THROUGH THE DAY', log.map((e, i) => `${i ? '\n' : ''}${recapSpan(e, i)}: ${e.headline}\n${e.points.map(p => `- ${p}`).join('\n')}`)),
+      part('WHAT I SAY ABOUT TODAY', note ? [note] : []),
+      part('WHAT MATTERS MOST TOMORROW', tomorrow ? [tomorrow] : []),
+      missing.length ? `These could not be read last time, so something may be missing: ${missing.join(', ')}.` : '',
+    ].filter(Boolean).join('\n\n');
+  }
+
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   // --- end day rules ---
 
@@ -115,7 +149,7 @@ const Day = (() => {
       const [days, answers, tasks, lessons, said, jobs] = await Promise.all([
         rows(`brew_days?select=*&date=in.(${today},${tomorrow})`),
         rows(`brew_answers?select=*&date=gte.${monthAgo}`),
-        rows(`tasks?select=id,title,priority,due_date,status,is_next,sort_order,completed_at&or=(status.eq.open,completed_at.gte.${midnight})&order=priority.asc`),
+        rows(`tasks?select=id,title,notes,priority,due_date,status,is_next,sort_order,completed_at&or=(status.eq.open,completed_at.gte.${midnight})&order=priority.asc`),
         rows('agent_lessons?select=*&status=neq.dropped&order=created_at.desc'),
         rows(`brew_feedback?select=*&date=in.(${today},${tomorrow})&order=created_at.desc&limit=10`),
         rows('rpc/agent_jobs').catch(err => { console.error(err); return []; }), // one line, not worth an empty page
@@ -231,11 +265,24 @@ const Day = (() => {
       ${lessonsHtml()}`;
   }
 
+  function recapTasks() {
+    const { plan, tasks, today, answers } = state;
+    return {
+      done: tasks.filter(t => t.status === 'done'),
+      open: ahead() ? [] : plan.slots.map(s => current(s, answers, tasks)).filter(x => x?.state === 'open' && x.task.due_date <= today).map(x => x.task),
+    };
+  }
+
   function recapHtml() {
-    const { day, plan, tasks, today, answers } = state;
-    const done = tasks.filter(t => t.status === 'done');
-    const open = ahead() ? [] : plan.slots.map(s => current(s, answers, tasks)).filter(x => x?.state === 'open' && x.task.due_date <= today).map(x => x.task);
-    return `${dateHtml(today)}<h2 class="day-first">Done today</h2>
+    const { day, today } = state;
+    const { done, open } = recapTasks();
+    const log = (day.recap_log ?? []).map((e, i) => `<li><p class="day-tag">${recapSpan(e, i)}</p><div class="day-title">${esc(e.headline)}</div>
+      <ul>${e.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>${e.missing.length ? `<p class="day-tag">Couldn’t read: ${esc(e.missing.join(', '))}</p>` : ''}</li>`).join('');
+    return `${dateHtml(today)}<h2 class="day-first">Your day so far</h2>
+      <p class="day-note">${recapStamp(day, now())}</p>
+      <div class="day-acts"><button class="is-first" data-copy-day>Copy context</button></div>
+      ${log ? `<ol class="day-log">${log}</ol>` : ''}
+      <h2>Done today</h2>
       ${done.length ? `<ul class="day-list">${done.map(t => `<li data-card="${t.id}">${esc(t.title)}</li>`).join('')}</ul>` : '<p class="day-note">Nothing ticked off yet.</p>'}
       ${open.length ? `<h2>Planned, still open</h2><ul class="day-list">${open.map(t => `<li data-card="${t.id}">${esc(t.title)}<div class="day-acts"><button data-done="${t.id}">Done</button><button data-tomorrow="${t.id}">Move to tomorrow</button></div></li>`).join('')}</ul>` : ''}
       <label for="day-recap">How was today?</label><textarea id="day-recap" maxlength="4000">${esc(day.recap_note)}</textarea>
@@ -362,8 +409,16 @@ const Day = (() => {
     app.toast(status === 'kept' ? 'Kept.' : 'Dropped. It won’t use that again.');
   }
 
+  const note = id => document.getElementById(id).value.trim() || null;
+
+  async function copyDay() {
+    const text = dayContext({ today: state.today, day: state.day, ...recapTasks(), note: note('day-recap'), tomorrow: note('day-tomorrow') });
+    try { await navigator.clipboard.writeText(text); }
+    catch (err) { console.error(err); app.toast('Couldn’t copy it. Try again.'); return; }
+    app.toast('Copied. Paste it in a chat, wait for “I’m ready”, then talk.');
+  }
+
   async function saveRecap() {
-    const note = id => document.getElementById(id).value.trim() || null;
     const texts = { recap_note: note('day-recap'), tomorrow_note: note('day-tomorrow') };
     await upsert('brew_days', 'date', { date: state.today, ...texts });
     Object.assign(state.day, texts);
@@ -385,6 +440,7 @@ const Day = (() => {
       : d.done ? () => finish(d.done)
       : d.tomorrow ? () => postpone(d.tomorrow)
       : d.lesson ? () => judge(d.id, d.lesson)
+      : 'copyDay' in d ? copyDay
       : 'saveRecap' in d ? saveRecap : null;
     if (!job) return;
     const group = btn.closest('.day-acts, .day-skipped')?.querySelectorAll('button') ?? [btn];
