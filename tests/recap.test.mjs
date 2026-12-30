@@ -37,13 +37,20 @@ describe("the copied day", () => {
     for (const part of ["Wednesday 30 December 2026", "Get the money overview done", "09:00 to 09:20 Meditate", "Buy milk (Oat this time)", "Call Bo", "Until 14:00: Two buttons went live", "- Bo said yes.", "14:00 to 15:00: The plan moved", "Good day"]) assert.ok(text.includes(part), part);
     assert.ok(text.indexOf("Until 14:00") < text.indexOf("14:00 to 15:00"));
   });
-  it("opens with what the chat should do, and names what was missing", () => {
-    assert.match(text.split("\n\n")[0], /I'm ready/);
+  it("opens with the evening talk he wants: by voice, four themes, one question at a time", () => {
+    const guide = text.slice(0, text.indexOf("THE DAY"));
+    for (const part of [/voice mode/, /only "I'm ready"/, /One question at a time/, /went well/, /grateful/, /learned/, /tomorrow/]) assert.match(guide, part);
+    assert.ok(text.indexOf("THE DAY") < text.indexOf("MOST IMPORTANT TODAY"));
+  });
+  it("ends the talk with two texts named as the boxes on the page, short enough for them", () => {
+    for (const box of ["How was today?", "What matters most tomorrow?"]) { assert.ok(text.includes(`"${box}"`), box); assert.ok(js.includes(`>${box}</label>`), box); }
+  });
+  it("names what was missing", () => {
     assert.doesNotMatch(text, /could not be read/); // the 15:00 update caught up on the mail
     assert.match(dayContext({ today: "2026-12-30", day: { recap_log: log.slice(0, 1) }, done: [], open: [], note: "", tomorrow: "" }), /could not be read.*mail/i);
   });
   it("leaves out what is empty", () => {
-    assert.doesNotMatch(text, /tomorrow/i);
+    assert.doesNotMatch(text, /WHAT MATTERS MOST TOMORROW/);
     assert.doesNotMatch(dayContext({ today: "2026-12-30", day: {}, done: [], open: [], note: "", tomorrow: "" }), /undefined|null|DONE/);
   });
 });
