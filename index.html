@@ -219,6 +219,7 @@
       padding: 20px;
       padding-bottom: calc(20px + env(safe-area-inset-bottom));
       flex: 1;
+      min-width: 0;
       min-height: 0;
       overflow: auto;
       -webkit-overflow-scrolling: touch;
@@ -798,6 +799,28 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--border-medium); }
 
+    /* ── Left and right with a mouse ────────── */
+    /* A phone swipes. A mouse gets an arrow beside the board, never over a card. */
+    #lane { display: flex; flex: 1; min-height: 0; }
+    #lane:has(#board[hidden]) { display: none; }
+    .slide { display: none; }
+    @media (hover: hover) and (pointer: fine) {
+      .slide {
+        flex: none; width: 44px; display: grid; place-items: center;
+        background: var(--surface); color: var(--text); border: 0; cursor: pointer;
+        transition: background 0.15s;
+      }
+      .slide[data-slide="-1"] { border-right: 1px solid var(--border); }
+      .slide[data-slide="1"] { border-left: 1px solid var(--border); }
+      .slide svg { width: 28px; height: 28px; }
+      .slide:hover { background: var(--hover); }
+      .slide:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+      .slide:disabled { background: none; cursor: default; }
+      .slide:disabled svg { opacity: 0.2; }
+      #board::-webkit-scrollbar { width: 12px; height: 12px; }
+    }
+    #lane:has(#board.is-map) .slide { display: none; }
+
     /* ── Mobile touch ───────────────────────── */
     /* On a phone a swipe goes to the next day and stops there. Each day scrolls
        by itself, or a long Today would leave Tomorrow scrolled out of view. */
@@ -908,7 +931,11 @@
 <!-- Who does it: the colours' key, and a tap shows one kind (fe10ca3e) -->
 <div id="who-bar" role="group" aria-label="Who does it" hidden></div>
 
-<div id="board"></div>
+<div id="lane">
+  <button type="button" class="slide" data-slide="-1" title="Earlier days (←)" aria-label="Earlier days"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button>
+  <div id="board"></div>
+  <button type="button" class="slide" data-slide="1" title="Later days (→)" aria-label="Later days"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 4l8 8-8 8"/></svg></button>
+</div>
 
 <!-- Today: the plan and the recap, drawn by day.js (17d9b101) -->
 <main id="day" hidden></main>
@@ -1824,8 +1851,55 @@
 
     attachListeners();
     board.scrollTo(scrollLeft, scrollTop);
+    markSlides();
     for (const col of board.children) col.scrollTop = dayScroll[col.dataset.day] ?? 0;
   }
+
+  // --- day stops ---
+  /** Where the board goes from `at`: the next day that way, never past the end. */
+  function nextStop(stops, at, dir, max) {
+    const next = dir > 0 ? stops.find(s => s > at + 2) ?? max : stops.findLast(s => s < at - 2) ?? 0;
+    return Math.max(0, Math.min(next, max));
+  }
+  // --- end day stops ---
+
+  const lane = document.getElementById('lane');
+  let slidingTo = null; // where a slide is heading, so quick clicks add up
+  let slideTimer = null;
+
+  function slide(dir) {
+    const board = document.getElementById('board');
+    const stops = [...board.querySelectorAll('.column')].map(c => c.offsetLeft - board.offsetLeft - 20);
+    slidingTo = nextStop(stops, slidingTo ?? board.scrollLeft, dir, board.scrollWidth - board.clientWidth);
+    clearTimeout(slideTimer);
+    slideTimer = setTimeout(() => { slidingTo = null; }, 700);
+    board.scrollTo({ left: slidingTo, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
+  /** An arrow with nothing that way goes faint. */
+  function markSlides() {
+    const board = document.getElementById('board');
+    const [back, on] = lane.querySelectorAll('.slide');
+    back.disabled = board.scrollLeft < 2;
+    on.disabled = board.scrollLeft > board.scrollWidth - board.clientWidth - 2;
+  }
+
+  for (const btn of lane.querySelectorAll('.slide')) {
+    btn.addEventListener('click', () => slide(Number(btn.dataset.slide)));
+    // A card held over the arrow moves the board, so it can reach a day off screen.
+    btn.addEventListener('dragover', () => document.getElementById('board').scrollBy(btn.dataset.slide * 14, 0));
+  }
+  document.getElementById('board').addEventListener('scroll', markSlides, { passive: true });
+  new ResizeObserver(markSlides).observe(document.getElementById('board'));
+  document.addEventListener('keydown', e => {
+    const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!dir || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (asMap || document.getElementById('board').hidden) return;
+    if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (document.querySelector('.modal-overlay.open, #inbox.open, #thread:not([hidden]), #sketch:not([hidden])')) return;
+    e.preventDefault();
+    slide(dir);
+  });
 
   /** A whole day in order, also what the filter hides. */
   function columnTasks(def) {
