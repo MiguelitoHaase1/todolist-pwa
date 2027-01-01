@@ -47,3 +47,13 @@ describe("the arrows on screen", () => {
     assert.match(html, /#lane:has\(#board\.is-map\) \.slide \{ display: none; \}/);
   });
 });
+
+describe("what the review found", () => {
+  it("a mouse drag turns the day lock off, or a narrow window skips a day per tick", () => {
+    assert.match(html, /addEventListener\('dragstart'[\s\S]{0,250}classList\.add\('card-in-hand'\)/);
+    assert.match(html, /addEventListener\('dragend'[\s\S]{0,250}classList\.remove\('card-in-hand'\)/);
+  });
+  it("a redraw halfway a slide still ends on a day", () => {
+    assert.match(html, /if \(slidingTo !== null\) landSlide\(slidingTo\)/);
+  });
+});

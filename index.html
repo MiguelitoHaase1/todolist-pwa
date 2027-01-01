@@ -1850,7 +1850,9 @@
     }
 
     attachListeners();
+    board.classList.remove('card-in-hand'); // a card redrawn mid drag never says it landed
     board.scrollTo(scrollLeft, scrollTop);
+    if (slidingTo !== null) landSlide(slidingTo);
     markSlides();
     for (const col of board.children) col.scrollTop = dayScroll[col.dataset.day] ?? 0;
   }
@@ -1877,6 +1879,13 @@
     clearTimeout(slideTimer);
     slideTimer = setTimeout(() => { slidingTo = null; }, 700);
     board.scrollTo({ left: slidingTo, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
+  /** A redraw breaks off a slide halfway. Chrome only lets go of it two frames later, so then put the day in place. */
+  function landSlide(left) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.getElementById('board').scrollTo({ left: slidingTo ?? left, behavior: 'instant' });
+    }));
   }
 
   /** An arrow with nothing that way goes faint. */
@@ -2291,10 +2300,12 @@
       card.addEventListener('dragstart', e => {
         draggedId = card.dataset.id;
         card.classList.add('dragging');
+        document.getElementById('board').classList.add('card-in-hand');
         e.dataTransfer.effectAllowed = 'move';
       });
       card.addEventListener('dragend', () => {
         card.classList.remove('dragging');
+        document.getElementById('board').classList.remove('card-in-hand');
         clearDropMarker();
         draggedId = null;
       });
