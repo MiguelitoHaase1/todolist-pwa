@@ -1855,6 +1855,9 @@
     for (const col of board.children) col.scrollTop = dayScroll[col.dataset.day] ?? 0;
   }
 
+  /** How far the board scrolls to put this day first. */
+  const dayLeft = col => col.offsetLeft - document.getElementById('board').offsetLeft - 20;
+
   // --- day stops ---
   /** Where the board goes from `at`: the next day that way, never past the end. */
   function nextStop(stops, at, dir, max) {
@@ -1869,7 +1872,7 @@
 
   function slide(dir) {
     const board = document.getElementById('board');
-    const stops = [...board.querySelectorAll('.column')].map(c => c.offsetLeft - board.offsetLeft - 20);
+    const stops = [...board.querySelectorAll('.column')].map(dayLeft);
     slidingTo = nextStop(stops, slidingTo ?? board.scrollLeft, dir, board.scrollWidth - board.clientWidth);
     clearTimeout(slideTimer);
     slideTimer = setTimeout(() => { slidingTo = null; }, 700);
@@ -1948,14 +1951,13 @@
     document.getElementById('who-btn').focus({ preventScroll: true });
     if (blockedByNewTask()) return;
     const board = document.getElementById('board'), days = () => [...board.querySelectorAll('.column')];
-    const left = c => c.offsetLeft - board.offsetLeft - 20;
-    const day = days().findLast(c => left(c) <= board.scrollLeft + 40)?.dataset.day;
+    const day = days().findLast(c => dayLeft(c) <= board.scrollLeft + 40)?.dataset.day;
     whoFilter = whoFilter === who ? null : who;
     buildBoard();
     // The day he was looking at, or the first one that has some: never an empty screen on a phone.
     const has = days().filter(c => c.querySelector('.task-card'));
     const show = has.find(c => c.dataset.day === day) ?? has[0];
-    if (show) board.scrollLeft = left(show);
+    if (show) board.scrollLeft = dayLeft(show);
   });
 
   function taskCard(task) {
