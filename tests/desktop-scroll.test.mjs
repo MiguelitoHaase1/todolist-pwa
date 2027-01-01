@@ -2,7 +2,9 @@
  * Left and right with a mouse, 2027-01-01.
  *
  * Michael: "when used on desktop, I don't know how to scroll right-left".
- * The only handle was a 4px scrollbar. Now each side has an arrow, and the arrow keys work.
+ * The only handle was a 4px scrollbar. Arrows beside the board came and went the same
+ * day: "Isn't it more normal to just have this scroll bar at the bottom". So a bar you
+ * can see and grab, and the arrow keys.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +15,7 @@ const src = html.match(/\/\/ --- day stops ---([\s\S]*?)\/\/ --- end day stops -
 const nextStop = src && new Function(`${src}; return nextStop;`)();
 const stops = [0, 316, 632, 948];
 
-describe("one day per click", () => {
+describe("one day per key press", () => {
   it("goes to the next day and back", () => {
     assert.equal(nextStop(stops, 0, 1, 700), 316);
     assert.equal(nextStop(stops, 632, -1, 700), 316);
@@ -33,18 +35,15 @@ describe("one day per click", () => {
   });
 });
 
-describe("the arrows on screen", () => {
-  it("there is one on each side of the board, with a name", () => {
-    assert.match(html, /<button[^>]*data-slide="-1"[^>]*aria-label="Earlier days"[\s\S]*<div id="board"><\/div>[\s\S]*<button[^>]*data-slide="1"[^>]*aria-label="Later days"/);
+describe("the scrollbar with a mouse", () => {
+  const mouse = html.slice(html.indexOf("@media (hover: hover) and (pointer: fine) {")).slice(0, 700);
+  it("is thick enough to grab, in a track you can see", () => {
+    assert.match(mouse, /#board::-webkit-scrollbar \{ width: 14px; height: 14px; \}/);
+    assert.match(mouse, /#board::-webkit-scrollbar-track \{ background: var\(--hover\)/);
+    assert.match(mouse, /#board::-webkit-scrollbar-thumb:hover/);
   });
-  it("only with a mouse: a phone swipes", () => {
-    assert.match(html, /\n    \.slide \{ display: none; \}/);
-    const mouse = html.slice(html.indexOf("@media (hover: hover) and (pointer: fine) {"));
-    assert.match(mouse, /^[\s\S]{0,400}\.slide \{[^}]*display: (grid|flex)/);
-  });
-  it("gone in the map and on the other pages", () => {
-    assert.match(html, /#lane:has\(#board\[hidden\]\) \{ display: none; \}/);
-    assert.match(html, /#lane:has\(#board\.is-map\) \.slide \{ display: none; \}/);
+  it("there are no arrows beside the board", () => {
+    assert.doesNotMatch(html, /data-slide|class="slide"|id="lane"/);
   });
 });
 
